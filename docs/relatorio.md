@@ -100,7 +100,7 @@ Mesmo armazenando os dados em um arquivo, o SQLite é um SGBD relacional, pois p
              PRODUTO
              PK: rid
 
-
+```
 CLIENTE 1 -------- N ENDERECO_ENTREGA
                    PK: cid + seq
                    FK: cid

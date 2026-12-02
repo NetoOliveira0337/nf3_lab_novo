@@ -1,11 +1,9 @@
 
 # Relatório NF3 – Banco de Dados
 
-**Aluno(s):** Nicolas e Fabricio  
-**Curso:** Sistemas de Informação  
-**Instituição:** UniAtenas – Paracatu  
-**Disciplina:** Banco de Dados
-
+# Relatório NF3
+Equipe e contribuições: Nicolas & Fabricio
+Data, versão MySQL e commit:
 ---
 
 ## 1. Preparação do ambiente

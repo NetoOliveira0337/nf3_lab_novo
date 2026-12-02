@@ -2,7 +2,7 @@
 # Relatório NF3 
 
 
-Equipe e contribuições: Nicolas & Fabricio
+Equipe e contribuições: Nelson Rubens
 Data, versão MySQL e commit:
 ---
 

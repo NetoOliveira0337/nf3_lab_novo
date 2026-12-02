@@ -1,560 +1,500 @@
-Relatório NF3 – Loja Cerrado
-Equipe: Nelson Rubens
-Data: 02/12/2026
-SGBD utilizado: MySQL 8.4.13 --- InnoDB
-Commit: preencher com o hash do commit utilizado na entrega.
-Sobre este relatório: organizei aqui o que foi estudado e realizado durante o laboratório. Nos pontos que dependem de testes ou medições no Codespace, deixei um aviso para completar com os resultados verdadeiros.
 
-1. Preparação e arquitetura
-1.1 Ambiente
-Para fazer as atividades, usei o GitHub Codespaces com Docker Compose, MySQL 8.4.13 e Python 3.12. A maior parte dos exercícios foi feita no banco loja_cerrado, enquanto algumas atividades usam também a base nf3_lab.
+# Relatório NF3 – Banco de Dados
 
-O MySQL foi iniciado em um contêiner Docker e acessado pelo terminal do Codespace. Também preparei o ambiente Python usando um ambiente virtual (.venv) e instalei as dependências indicadas no requirements.txt.
+**Aluno(s):** Nicolas e Fabricio  
+**Curso:** Sistemas de Informação  
+**Instituição:** UniAtenas – Paracatu  
+**Disciplina:** Banco de Dados
 
-Versões e evidências: MySQL 8.4.13, mecanismo padrão InnoDB. A
-versão exata do Python e o arquivo evidencias/dependencias.txt devem
-ser mantidos conforme a saída do ambiente.
-1.2 CSV, SGBD e caminho de uma consulta
-Um arquivo CSV é basicamente um arquivo de texto que guarda valores separados por vírgulas ou outro delimitador. Ele é útil para armazenar e trocar dados, mas sozinho não oferece recursos como chaves estrangeiras, transações, controle de concorrência e recuperação. No exemplo do
-laboratório, os dados de Ana aparecem repetidos; quando a cidade é
-alterada em apenas uma linha, as outras cópias podem continuar com o
-valor antigo. Isso gera inconsistência.
+---
 
-Já um SGBD relacional organiza as informações em tabelas e possui recursos para ajudar a manter os dados corretos e relacionados. O SQLite também é um SGBD relacional, mesmo
-armazenando o banco em um arquivo.
+## 1. Preparação do ambiente
 
-De forma resumida, quando uma consulta é enviada, o programa ou driver encaminha o comando ao servidor. O servidor verifica o acesso do usuário, interpreta o SQL, escolhe um plano de execução e então realiza a consulta. Durante a execução, pode buscar
-páginas no buffer pool ou no armazenamento. Os logs ajudam a garantir
-recuperação e durabilidade. O buffer pool guarda páginas de dados e
-índices em memória; não é o resultado completo de cada consulta.
-1.5 Comparação entre MySQL/InnoDB, PostgreSQL e SQLite
-  Critério          MySQL/InnoDB      PostgreSQL        SQLite
-  Arquitetura       Servidor de banco Servidor de banco Banco embutido na
-de dados.         de dados.         aplicação.
+Para realizar as atividades, foi utilizado o GitHub Codespaces como ambiente de desenvolvimento. Nele foram configurados Python, Docker e MySQL.
 
-  Concorrência      Atende várias     Atende várias     Permite várias
-conexões; InnoDB  conexões e usa    leituras
-usa MVCC e        MVCC.             concorrentes, mas
-bloqueios.                          as gravações são
-serializadas.
+O banco de dados foi executado em um contêiner Docker, utilizando o MySQL com o mecanismo InnoDB.
 
-  Administração     Exige configurar  Exige administrar Mais simples; não
-e manter o        o servidor.       precisa de
-servidor.                           servidor
-separado.
-Uso comum         Sites, lojas e    Sistemas que      Aplicativos
-sistemas com      precisam de       locais,
-vários usuários.  recursos          dispositivos e
-relacionais       programas
-avançados.        embarcados.
-Pelo que foi comparado, MySQL e PostgreSQL são boas opções para sistemas que recebem acessos de vários usuários. O SQLite é interessante quando o projeto precisa de algo mais simples e local. Então, não existe uma opção que seja sempre a melhor. A escolha depende do tamanho do sistema, da quantidade de usuários e dos recursos necessários.
+Também foi criado um ambiente virtual Python para instalar e organizar as bibliotecas necessárias.
 
-Versão verificada: MySQL 8.4.13, com InnoDB como mecanismo padrão.
-As características dos demais sistemas devem ser consultadas nas
-respectivas documentações oficiais quando forem discutidos
-comportamentos específicos.
-2. Modelo relacional, chaves, cardinalidades e especialização
-2.1 Esquema lógico
-CLIENTE (1) ───────── (0..N) PEDIDO
-  PK cid                         PK pid
-  nome                           FK cid
-  cidade                         status
+### 1.1 – Ferramentas utilizadas
 
-CLIENTE (1) ───────── (0..N) ENDERECO_ENTREGA
-                                  PK/FK cid
-                                  PK seq
-                                  logradouro
+- GitHub Codespaces: ambiente de desenvolvimento na nuvem.
+- Docker: execução dos serviços em contêineres.
+- MySQL: gerenciamento do banco de dados.
+- Python: execução de testes e consultas.
+- Git e GitHub: controle de versão e armazenamento dos arquivos.
 
-PEDIDO (1) ────────── (1..N*) ITEM (N..1) ───────── PRODUTO
-                       PK/FK pid                   PK rid
-                       PK/FK rid                   descricao
-                       qtd                         categoria
+### 1.2 – Inicialização do ambiente
+
+Para iniciar o banco de dados, foi utilizado:
+
+```bash
+docker compose up -d --wait db
+```
+
+Esse comando inicia o serviço do MySQL e aguarda até que ele esteja pronto para uso.
+
+Para acessar o banco pelo script do projeto:
+
+```bash
+bash scripts/mysql.sh --interativo loja_cerrado
+```
+
+### 1.3 – Ambiente Python
+
+Foi criado um ambiente virtual com:
+
+```bash
+python3 -m venv .venv
+```
+
+Depois, ele foi ativado com:
+
+```bash
+source .venv/bin/activate
+```
+
+As dependências do projeto foram instaladas utilizando o arquivo `requirements.txt`.
+
+### 1.4 – Organização dos dados
+
+Durante a atividade, foram utilizados dados armazenados em tabelas relacionais. Essa organização facilita a consulta, a atualização e o relacionamento das informações.
+
+### 1.5 – Comparação entre MySQL/InnoDB, PostgreSQL e SQLite
+
+Os três são bancos de dados relacionais, mas possuem algumas diferenças.
+
+| Critério | MySQL/InnoDB | PostgreSQL | SQLite |
+|---|---|---|---|
+| Arquitetura | Funciona com servidor. | Funciona com servidor. | Funciona dentro da aplicação. |
+| Concorrência | Permite vários usuários ao mesmo tempo. | Também permite vários usuários simultaneamente. | Permite várias leituras, mas apenas uma escrita por vez. |
+| Administração | Precisa de configuração e manutenção do servidor. | Também exige administração do servidor. | É mais simples, pois não precisa de servidor separado. |
+| Uso | Sites, lojas e sistemas comerciais. | Sistemas maiores e mais complexos. | Aplicativos e programas locais. |
+
+O MySQL e o PostgreSQL são boas opções para sistemas que precisam atender vários usuários. Já o SQLite é mais simples e funciona diretamente dentro do programa.
+
+Mesmo armazenando os dados em um arquivo, o SQLite é um SGBD relacional, pois possui tabelas, relacionamentos e utiliza SQL. Portanto, não é apenas um arquivo CSV.
+
+**Versão verificada:** MySQL 8.4.13, com InnoDB como mecanismo padrão.
+
+---
+
+## 2. Modelagem, relacionamentos e integridade
+
+A modelagem do banco foi feita pensando na organização das informações e na ligação entre as tabelas.
+
+### 2.1 – Esquema lógico
+
+O esquema abaixo representa os principais relacionamentos utilizados na atividade:
+
+```text
+CLIENTE (1) ───────── (N) PEDIDO
+  PK cid                    PK pid
+  nome                      FK cid
+  cidade                    status
+    |
+    | (1:N)
+    |
+ENDERECO_ENTREGA
+  PK/FK cid
+  PK seq
+  logradouro
+
+PEDIDO (1) ───────── (N) ITEM (N) ───────── (1) PRODUTO
+                       PK/FK pid                PK codigo_produto
+                       PK/FK codigo_produto
+                       quantidade
                        preco
 
-                  CLIENTE
-                     |
+                 CLIENTE
+                    |
               Especialização
                  /       \
                 /         \
         CLIENTE_PF       CLIENTE_PJ
          PK/FK cid        PK/FK cid
-         cpf              cnpj
-* A participação mínima de ITEM em PEDIDO depende da regra de negócio;
-o esquema com FK garante que cada item pertença a um pedido, mas não
-obriga que todo pedido tenha item.
-2.2 Cardinalidade e participação
-- CLIENTE--PEDIDO: um cliente pode ter zero ou vários pedidos; cada
-  pedido pertence a exatamente um cliente.
-- PEDIDO--PRODUTO: é uma relação N:N, resolvida pela entidade
-  associativa ITEM. Cada linha de ITEM liga um pedido a um produto e
-  guarda qtd e preco.
-- CLIENTE--ENDERECO_ENTREGA: um cliente pode ter zero ou vários
-  endereços; cada endereço pertence a um cliente.
-- ENDERECO_ENTREGA é uma entidade fraca: seq só identifica o
-  endereço dentro do cliente, por isso a PK é (cid,seq).
-- PEDIDO é uma entidade forte, pois possui sua própria PK pid; ter
-  uma FK para CLIENTE não o torna entidade fraca.
-2.3 Especialização CLIENTE_PF / CLIENTE_PJ
-Neste exercício, a especialização é disjunta. Isso quer dizer que cada cliente deve ser cadastrado como pessoa física ou pessoa jurídica, sem ficar nos dois tipos ao mesmo tempo. As FKs das tabelas de subtipo garantem que o cliente exista no
-supertipo; sozinhas, não garantem que todo cliente tenha subtipo nem que
-ele esteja em apenas um subtipo.
+```
 
-Uma forma de evitar esse problema é fazer a verificação e o cadastro dentro da mesma transação. Podemos bloquear a linha do cliente com SELECT ... FOR UPDATE para que duas sessões não tentem classificá-lo ao mesmo tempo. Depois,
-verificar se já existe registro em qualquer subtipo e inserir apenas o
-subtipo permitido. O bloqueio serializa duas sessões que tentem
-classificar o mesmo cliente. A regra de totalidade deve ser verificada
-antes de confirmar a transação, por exemplo em uma rotina controlada de
-cadastro; não basta confiar apenas nas FKs.
+### 2.2 – Chaves e relacionamentos
 
-O roteiro também diferencia especialização sobreposta (a questão Q08 da
-prova) da especialização disjunta exigida neste laboratório.
-2.4 Pedido concluído com ao menos um item
-A chave estrangeira ITEM.pid → PEDIDO.pid garante que um item esteja ligado a um pedido que existe. Porém, ela não obriga que todo pedido tenha pelo menos um item. Portanto,
-antes de mudar o status para CONCLUIDO, o sistema deve verificar se
-existe pelo menos um item e realizar a validação e a mudança de status
-em uma única transação. Para impedir que outra sessão remova os itens
-durante a validação, é necessário coordenar os bloqueios: bloquear o
-pedido e garantir que operações de inclusão/remoção de itens respeitem a
-mesma ordem de bloqueio.
-2.5 Experimentos de integridade realizados
-- Inserir pedido com cid=450 falhou por violação da FK, pois o
-  cliente não existe.
-- Inserir dois pedidos para cid=1 foi aceito, demonstrando que um
-  cliente pode ter vários pedidos.
-- Inserir endereço repetindo (cid,seq)=(1,1) falhou por duplicidade
-  da chave primária composta.
-- Inserir ITEM com quantidade zero falhou por violação do
-  CHECK chk_item_qtd.
-- As alterações experimentais foram desfeitas com ROLLBACK.
-Especialização: os comandos de teste de sobreposição PF/PJ e de
-cliente sem subtipo foram propostos no roteiro. Registrar aqui a saída
-efetivamente observada antes de afirmar que ambos foram executados com
-sucesso.
-3. Normalização: 1FN, 2FN, 3FN e BCNF
-3.1 Primeira Forma Normal (1FN)
-Na relação VENDA_BRUTA(pid,cid,nome,cidade,produtos,quantidades),
-campos como produtos='10,20' e quantidades='1,2' guardam listas em
-uma única coluna. Isso dificulta filtrar, atualizar e relacionar cada
-produto, além de permitir divergência entre as listas.
+As chaves primárias identificam cada registro de forma única. Já as chaves estrangeiras fazem a ligação entre as tabelas e ajudam a manter a integridade dos dados.
 
-Para resolver isso, cada produto do pedido passa a ocupar uma linha própria na tabela associativa ITEM. Assim, os valores ficam separados e podem ser consultados com mais facilidade: pid, rid, qtd e preco.
-Separar as listas em linhas resolve os grupos repetitivos; ainda é
-necessário analisar as dependências para chegar às formas normais
-seguintes.
-3.2 Segunda Forma Normal (2FN)
-Na relação
-MATRICULA(matricula_aluno,codigo_curso,nome_aluno,nome_curso,situacao),
-a chave candidata é (matricula_aluno,codigo_curso). Existem
-dependências parciais: matricula_aluno → nome_aluno e
-codigo_curso → nome_curso. Já situacao depende da combinação
-completa.
+No relacionamento entre PEDIDO e PRODUTO, a tabela ITEM funciona como uma tabela intermediária, pois um pedido pode possuir vários produtos e um produto pode aparecer em vários pedidos.
 
-A decomposição é: - EX_ALUNO(matricula_aluno PK, nome_aluno) -
-EX_CURSO(codigo_curso PK, nome_curso) -
-EX_MATRICULA(matricula_aluno FK, codigo_curso FK, situacao, PK(matricula_aluno,codigo_curso))
+### 2.3 – Testes de integridade
 
-Com essa divisão, o nome do aluno fica na tabela de alunos, o nome do curso fica na tabela de cursos e a situação fica na tabela que relaciona os dois. A junção pelas chaves reconstrói os
-dados sem repetir os nomes em cada matrícula.
-3.3 Terceira Forma Normal (3FN)
-Em PEDIDO_REDUNDANTE(pid,cid,nome,cidade,status), as dependências são
-pid → cid,status e cid → nome,cidade. Logo, existe dependência
-transitiva de pid para os dados do cliente por meio de cid.
+Foram realizados testes para verificar se as regras do banco estavam funcionando.
 
-Nesse caso, o melhor é deixar os dados do cliente em CLIENTE e os dados da compra em PEDIDO. Essa separação evita alguns problemas: - anomalia de
-atualização: mudar o nome/cidade em vários pedidos; - anomalia de
-inserção: não conseguir cadastrar um cliente sem pedido; - anomalia de
-exclusão: apagar o último pedido e perder também os dados do cliente.
-3.4 Boyce-Codd (BCNF)
-Em ALOCACAO(aluno,disciplina,professor), as regras são
-(aluno,disciplina) → professor e professor → disciplina. As chaves
-candidatas são (aluno,disciplina) e (aluno,professor). Como todos os
-atributos são primos, a relação atende à 3FN para essas dependências;
-porém professor não é superchave, então professor → disciplina viola
-BCNF.
+Um pedido com um cliente inexistente foi rejeitado pelo banco, devido à restrição de chave estrangeira.
 
-A decomposição proposta é: -
-EX_PROFESSOR_DISCIPLINA(professor,disciplina); -
-EX_ALUNO_PROFESSOR(aluno,professor).
+Também foi testada a inserção de um endereço com uma chave primária composta já existente. O MySQL retornou erro de chave duplicada.
 
-A interseção é professor, que determina a primeira relação, portanto a
-decomposição é sem perda para instâncias válidas. Porém, a dependência
-(aluno,disciplina) → professor não fica garantida apenas pelas
-restrições locais: um aluno poderia ser associado a dois professores que
-lecionam a mesma disciplina. É necessária validação adicional.
-3.5 Projeto físico
-Preços devem usar DECIMAL(10,2) para evitar imprecisão de ponto
-flutuante. Chaves podem usar tipos inteiros compatíveis entre PK e FK.
-Campos obrigatórios devem ser NOT NULL; charset e collation precisam
-ser escolhidos de forma consistente para armazenar e comparar textos.
-InnoDB foi utilizado por oferecer transações, FKs e bloqueios.
-4. DDL, DML, filtros e ordenação
-Durante as atividades, vimos que DDL é usado para criar ou modificar a estrutura do banco, com comandos como CREATE, ALTER e DROP. Já DML é usado para inserir, alterar e excluir registros, com INSERT, UPDATE e DELETE. SELECT é a consulta (muitas
-vezes chamada didaticamente de DQL).
-- AND exige que as duas condições sejam verdadeiras; OR aceita uma
-  ou outra e normalmente retorna mais linhas.
-- Antes de um UPDATE, é recomendado executar um SELECT com o mesmo
-  WHERE para conferir quais linhas serão alteradas. Depois,
-  ROW_COUNT() mostra quantas linhas foram afetadas.
-- DELETE remove linhas; TRUNCATE esvazia a tabela; DROP remove a
-  estrutura. TRUNCATE não aceita WHERE.
-- IN compara com uma lista; BETWEEN verifica intervalo; LIKE
-  procura padrões; IS NULL verifica ausência de valor. = NULL não
-  substitui IS NULL.
-- Para paginação estável, usar ORDER BY cidade,cid antes de
-  LIMIT/OFFSET, pois cid desempata cidades iguais.
-No MySQL, muitos comandos DDL provocam commit implícito. Portanto, não
-se deve esperar que ROLLBACK recupere uma tabela removida por DROP.
-5. JOINs, GROUP BY/HAVING e subconsultas
-Considerando os dados iniciais do exercício, os resultados esperados são:
-  Consulta                            Resultado esperado
-  Clientes de Catalão                 Ana, Carla e Eva
+Outro teste foi realizado com quantidade igual a zero na tabela ITEM. A operação foi rejeitada pela restrição CHECK `chk_item_qtd`.
 
-  INNER JOIN cliente/pedido           5 linhas; Ana aparece em dois
-pedidos
+Esses testes mostram como as restrições ajudam a impedir dados inválidos.
 
-  Clientes com pedidos concluídos,    Ana/101, Bruno/103, Carla/104,
-filtro no ON                        Diego/NULL e Eva/NULL
+### 2.4 – Transações e especialização
 
-  Mesmo filtro no WHERE               Ana/101, Bruno/103 e Carla/104
+Na especialização de CLIENTE em CLIENTE_PF e CLIENTE_PJ, é necessário garantir que um cliente não pertença aos dois subtipos ao mesmo tempo e que todos os clientes pertençam a algum subtipo, caso a regra seja de participação total.
 
-  Cliente sem pedido                  Eva
+As chaves estrangeiras garantem que o subtipo esteja ligado a um cliente existente, mas não garantem sozinhas a regra de exclusividade ou a participação total.
 
-  Pedidos concluídos com total acima  Pedido 104 = R$ 1.130,00; pedido
-de 500                              103 = R$ 980,00
+Uma forma de controlar isso é utilizar transações, validações e bloqueios, impedindo que duas sessões criem subtipos incompatíveis ao mesmo tempo.
 
-  Total dos pedidos concluídos        3 pedidos, 7 itens e R$ 2.420,00
-Ticket médio dos concluídos         R$ 806,67
-Na prática, o INNER JOIN mostra somente os registros que possuem correspondência nas duas tabelas. Já o LEFT JOIN mantém todos os registros da tabela da esquerda, mesmo quando não encontra uma correspondência na outra. Em
-uma junção externa, colocar o filtro da tabela da direita no WHERE
-pode eliminar as linhas sem correspondência; colocá-lo no ON preserva
-essas linhas.
+Também é necessário verificar se um pedido possui pelo menos um item antes de permitir que seu status seja alterado para CONCLUIDO.
 
-WHERE filtra linhas antes do agrupamento; HAVING filtra os grupos
-depois do GROUP BY. EXISTS verifica se a subconsulta retorna alguma
-linha; IN compara com os valores retornados. NOT EXISTS é uma opção
-segura para procurar ausência de correspondência; NOT IN pode ter
-resultado inesperado se a subconsulta retornar NULL.
+---
 
-Produtos nunca vendidos em pedidos concluídos:
-SELECT p.rid, p.descricao
-FROM PRODUTO AS p
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM ITEM AS i
-    JOIN PEDIDO AS ped ON ped.pid = i.pid
-    WHERE i.rid = p.rid
-      AND ped.status = 'CONCLUIDO'
-)
-ORDER BY p.rid;
-Essa consulta é diferente de procurar produtos que nunca aparecem em
-qualquer ITEM, pois um produto pode ter sido vendido em pedido pendente
-e ainda assim nunca ter aparecido em pedido concluído.
+## 3. Normalização
 
-O ticket médio deve ser calculado totalizando primeiro os itens de cada
-pedido e depois aplicando AVG aos totais dos pedidos. Fazer média
-diretamente dos valores das linhas calcula outra medida.
+A normalização ajuda a organizar as tabelas e evitar repetição desnecessária de informações.
 
-Na álgebra relacional: seleção corresponde ao filtro (σ), projeção à
-escolha de colunas (π), junção combina relações (⋈) e diferença
-retorna elementos de uma relação que não aparecem na outra (−). A
-álgebra clássica trabalha com conjuntos; SQL normalmente preserva
-duplicatas, salvo uso de DISTINCT.
-6. SQL na aplicação e recursos complementares
-No código Python, os valores são enviados usando parâmetros do driver (%s), separados do comando SQL. Assim, uma entrada como "' OR 1=1 -- " é
-tratada como texto, não como parte da instrução. Isso reduz o risco de
-injeção SQL.
+### 3.1 – Primeira Forma Normal (1FN)
 
-CTE organiza uma consulta em etapas nomeadas. CASE cria condições,
-COALESCE substitui valores nulos, UNION combina resultados removendo
-duplicatas e UNION ALL mantém duplicatas. Funções de janela calculam
-valores relacionados a um conjunto de linhas sem reduzir tudo a uma
-linha por grupo, diferentemente de um GROUP BY.
+Uma tabela está na 1FN quando cada campo possui apenas um valor, sem listas ou conjuntos de informações dentro da mesma coluna.
 
-O programa consegue conversar com o banco por meio de uma API ou driver. Uma procedure é
-uma rotina armazenada no banco, chamada pelo cliente. DELIMITER é uma
-instrução do cliente MySQL para reconhecer o fim do bloco; não é uma
-instrução SQL comum enviada ao servidor.
+### 3.2 – Segunda Forma Normal (2FN)
 
-Filtros opcionais e paginação devem continuar usando parâmetros para
-valores. Nomes de colunas não podem ser enviados como placeholders; se a
-ordenação for dinâmica, deve ser escolhida de uma lista permitida.
-7. Views, triggers e privilégios
-A view V_VENDAS_CONCLUIDAS apresenta identificadores e totais dos
-pedidos concluídos, sem expor CPF ou endereço. Uma view comum armazena a
-definição da consulta, não uma cópia dos dados.
+A 2FN exige que a tabela esteja na 1FN e que os atributos dependam da chave primária completa.
 
-O trigger AFTER UPDATE registra alterações de saldo usando OLD e
-NEW. Como a tabela de auditoria usa InnoDB, a auditoria participa da
-mesma transação: se a atualização sofrer ROLLBACK, o registro de
-auditoria também será desfeito. Por isso, essa auditoria não registra de
-forma durável uma tentativa que foi cancelada.
+Isso é importante principalmente em tabelas que possuem chave primária composta.
 
-CHECK é indicado para regras simples sobre valores; trigger permite
-ações adicionais em resposta a eventos; validação na aplicação pode
-tratar regras de negócio, mas precisa ser coordenada com transações e
-bloqueios.
+### 3.3 – Terceira Forma Normal (3FN)
 
-A view usa SQL SECURITY DEFINER: os privilégios do definidor autorizam
-o acesso às tabelas subjacentes. Em produção, é melhor usar um definidor
-dedicado com poucos privilégios. DEFINER usa os privilégios do criador
-definido; INVOKER usa os privilégios do usuário que consulta.
+A 3FN procura evitar dependências entre atributos que não são chaves.
 
-A conta restrita deve ter apenas os acessos necessários: leitura de
-produtos e da view, sem acesso direto a dados pessoais. Autenticação
-identifica o usuário; autorização define o que ele pode fazer. Devem ser
-aplicados privilégio mínimo, revisão periódica, proteção de conexão e
-rotação de credenciais. Não publicar senhas nem o arquivo .env.
+Dessa forma, cada informação fica armazenada no lugar mais adequado, diminuindo a repetição e facilitando futuras alterações.
 
-Resultado observado dos testes de permissões: preencher com a saída
-real dos comandos de SHOW GRANTS, consulta à view e tentativa negada
-de leitura do CPF.
-8. ACID e controle de concorrência
-No exercício de reserva de estoque, a ideia é atualizar a quantidade disponível e registrar a reserva como uma única operação. O script usa atualização condicional,
-verifica ROW_COUNT(), insere a reserva e confirma com COMMIT; em
-caso de falha, executa ROLLBACK.
-- Atomicidade: saldo e reserva são confirmados juntos ou desfeitos
-  juntos.
-- Consistência: as regras declaradas e de negócio continuam
-  válidas; ACID não cria regras que não foram implementadas.
-- Isolamento: o nível de isolamento e os bloqueios controlam a
-  interferência entre transações.
-- Durabilidade: após COMMIT confirmado, os dados devem
-  sobreviver conforme as garantias e configurações do mecanismo e do
-  armazenamento.
-O script de reserva não é idempotente: repetir uma chamada concluída
-cria outra reserva. Idempotência exige uma chave ou regra adicional para
-reconhecer repetição.
-8.1 Experimentos de concorrência
-Os cenários abaixo descrevem o comportamento esperado pelo roteiro.
-Preencher a coluna de resultado observado com os valores e mensagens
-realmente obtidos nas sessões A e B.
-  Cenário           Comportamento esperado     Causa             Correção
-  Leitura suja      Em READ UNCOMMITTED, B     Leitura de dado   Usar READ
-pode ler 99 antes do       ainda não         COMMITTED ou nível
-rollback de A; depois lê   confirmado.       mais restritivo.
-10. Em READ COMMITTED, não
-lê a alteração não
-confirmada.                                  
+### 3.4 – Importância da normalização
 
-  Não repetível     Em READ COMMITTED, A pode  Cada leitura pode Usar REPEATABLE
-ler 10 e depois 15 após B  observar um       READ quando a
-confirmar. Em REPEATABLE   estado confirmado operação exigir
-READ, leituras             diferente.        snapshot estável.
-consistentes comuns mantêm
-o snapshot.                                  
+A normalização ajuda a evitar problemas como:
 
-  Fantasma          Em READ COMMITTED, uma     Nova linha passa  Snapshot
-nova linha pode aparecer   a satisfazer o    consistente ou
-na segunda consulta. Em    filtro.           bloqueio de
-REPEATABLE READ, a leitura                   intervalo quando
-consistente comum mantém o                   apropriado.
-snapshot.                                    
+- Repetição desnecessária de informações.
+- Dificuldade para atualizar dados.
+- Inconsistência entre registros.
+- Problemas ao inserir ou excluir informações.
 
-  Atualização       Duas sessões leem 10 e     Cálculo feito     Atualização
-perdida           ambas gravam 9; uma        pela aplicação    atômica, por
-atualização se perde.      com leitura       exemplo
-antiga.           saldo=saldo-1,
-com condição de
-saldo suficiente.
+Mesmo assim, a normalização precisa ser aplicada de acordo com as necessidades do sistema.
 
-  Bloqueio          B aguarda enquanto A       A mantém bloqueio Transações curtas,
-mantém                     exclusivo na      ordem consistente
-SELECT ... FOR UPDATE;   linha.            de locks e
-prossegue após A confirmar                   timeout/retry
-ou desfazer.                                 controlado.
-Deadlock          Cada sessão bloqueia uma   Ordem inversa de  Adquirir locks
-linha e espera pela linha  aquisição dos     sempre na mesma
-da outra; o InnoDB escolhe bloqueios.        ordem e repetir a
-uma vítima.                                  transação vítima
-com limite.
-Starvation é o adiamento repetido de uma transação sem necessariamente
-existir um ciclo de espera. Pode ser reduzido com limites de espera,
-monitoramento e política de repetição. MVCC mantém versões dos registros
-para que leituras consistentes usem snapshots; isso não significa que
-toda consulta seja livre de bloqueios.
+---
 
-Para completar com os testes: registrar estado inicial, sequência A/B, valores
-lidos, mensagens de espera/erro, vítima do deadlock e saída de
-SHOW ENGINE INNODB STATUS. Não afirmar que um cenário foi observado
-sem executar as duas sessões.
-9. Índices e funcionamento interno
-O roteiro cria 100.000 pedidos sintéticos em nf3_lab.PEDIDO_MASSA e
-compara o plano antes e depois do índice composto
-(cid,status,criado_em,id).
+## 4. Consultas SQL
 
-O índice pode deixar algumas consultas mais rápidas porque ajuda o MySQL a encontrar os registros sem precisar percorrer a tabela inteira. Por outro lado, ele ocupa espaço e também precisa ser atualizado quando fazemos INSERT, UPDATE ou DELETE. A ordem das colunas
-importa: o índice composto é mais útil para consultas que filtram pelas
-colunas iniciais, seguindo o prefixo à esquerda. Um índice não melhora
-todas as consultas; em tabelas pequenas, uma varredura pode ser mais
-barata.
+As consultas SQL foram utilizadas para buscar informações, relacionar tabelas e analisar os dados cadastrados.
 
-EXPLAIN mostra o plano estimado; EXPLAIN ANALYZE executa a consulta
-e apresenta medições reais. Consultas quentes e frias devem ser
-comparadas com cuidado, pois abrir outro cliente não limpa o buffer pool
-do servidor.
+### 4.1 – SELECT
 
-Comparação antes e depois do índice: preencher com o EXPLAIN ANALYZE real,
-incluindo tipo de acesso, linhas estimadas/reais, ordenação e tempo. Não
-inventar percentual de ganho.
-9.1 Redo, undo, WAL, buffer pool e binlog
-- Redo: permite refazer alterações necessárias durante a
-  recuperação.
-- Undo: permite desfazer alterações e manter versões anteriores
-  usadas pelo MVCC.
-- Buffer pool: mantém páginas de dados e índices em memória; pode
-  conter páginas ainda não gravadas no disco.
-- Binlog: registra eventos usados, entre outras funções, em
-  replicação e recuperação até um ponto no tempo; não é o mesmo que
-  redo.
-- Checkpoint: acompanha o avanço da gravação de páginas e
-  influencia o trabalho de recuperação.
-WAL significa que o log necessário deve ser persistido antes da página
-correspondente. Isso não significa gravar todas as páginas alteradas no
-disco em cada COMMIT. Shadow paging é uma estratégia alternativa de
-recuperação e não deve ser apresentada como o mecanismo padrão do
-InnoDB.
+O comando SELECT permite consultar informações armazenadas no banco.
 
-Uma reinicialização limpa do contêiner não simula uma queda de energia.
-Portanto, não declarar recuperação de falha abrupta validada apenas por
-reiniciar o banco.
-10. Backup, recuperação e continuidade
-Nesta parte, o backup é feito do banco loja_cerrado. O arquivo gerado (dump) guarda os dados e a estrutura para permitir a restauração em outra base, sem precisar apagar o banco original.
+Exemplo:
 
-Na carga original, a restauração deve conter 5 clientes, 9 itens e soma
-geral SUM(qtd*preco) = 4220,00, considerando todos os estados. Esse
-valor é diferente do faturamento dos pedidos concluídos, que é R$
-2.420,00.
+```sql
+SELECT * FROM CLIENTE;
+```
 
-O checksum verifica a integridade do arquivo de backup, mas não prova
-sozinho que todo o conteúdo restaurado é semanticamente igual à origem.
-Para validar, comparar contagens, chaves e valores relevantes nas duas
-bases.
+Esse comando retorna os registros cadastrados na tabela CLIENTE.
 
-O teste adicional consiste em fazer backup, inserir e confirmar um
-registro de teste na origem, restaurar o backup anterior e verificar que
-a cópia não contém o novo registro. Depois, remover o registro de teste
-da origem de forma controlada.
+### 4.2 – INNER JOIN
 
-RPO é a quantidade máxima de dados/tempo que se aceita perder; RTO é o
-tempo desejado para recuperar o serviço. Para este laboratório, as metas
-devem ser definidas pela equipe e identificadas como propostas, não como
-medições.
+O INNER JOIN permite combinar informações de duas ou mais tabelas quando existe correspondência entre elas.
 
-Uma estratégia adequada inclui cópia externa ou isolada, controle de
-acesso, criptografia, retenção e teste periódico de restauração. Para
-recuperação point-in-time, é necessário um backup consistente e a
-sequência de binlogs correspondente. O dump sozinho não configura PITR.
+Exemplo:
 
-Resultado observado: preencher com nome do arquivo, checksum, nome
-da base restaurada, contagens comparadas e tempo medido. Não afirmar
-equivalência sem realizar a comparação.
-11. Projeto físico e administração integrada
-As decisões físicas principais são: tipos compatíveis entre PK e FK;
-DECIMAL(10,2) para valores monetários; NOT NULL para campos
-obrigatórios; charset/collation consistentes; InnoDB para transações e
-integridade; índices escolhidos a partir das consultas frequentes e dos
-planos observados.
+```sql
+SELECT
+    CLIENTE.nome,
+    PEDIDO.pid,
+    PEDIDO.status
+FROM CLIENTE
+INNER JOIN PEDIDO
+    ON CLIENTE.cid = PEDIDO.cid;
+```
 
-A matriz de permissões deve separar: - consulta/relatório: acesso
-somente às colunas e views necessárias; - operação de estoque: leitura e
-atualização controlada do estoque; - administração: DDL, usuários,
-permissões e manutenção.
+Essa consulta mostra os clientes que possuem pedidos relacionados.
 
-Para finalizar um pedido, a validação de existência de pelo menos um
-item e a mudança de status precisam ocorrer na mesma transação. A sessão
-deve bloquear o pedido antes de validar os itens; operações que removem
-ou alteram itens devem seguir a mesma ordem de bloqueio. Assim, evita-se
-que outra sessão esvazie o pedido entre a verificação e a conclusão.
+### 4.3 – WHERE
 
-Código e locks do desafio integrador: registrar a implementação
-realmente executada e a ordem de bloqueios adotada. A estratégia acima é
-uma proposta de implementação, não uma medição.
-12. Bancos distribuídos e modelos não convencionais
-12.1 Particionamento e réplica assíncrona
-O particionamento horizontal divide os registros em grupos. No exercício, usamos a regra cid % 2 para separar os clientes em partições diferentes. Replicação mantém cópias dos dados de uma partição.
+O WHERE permite filtrar os registros de acordo com uma condição.
 
-Na réplica assíncrona, uma alteração pode aparecer primeiro no primário
-e só depois na réplica. Por isso, uma leitura imediatamente após a
-escrita pode retornar um valor antigo. Para leitura após escrita,
-pode-se consultar o primário ou aguardar a confirmação de propagação.
+Exemplo:
 
-Pedidos e itens podem ser colocados junto ao cliente para facilitar
-consultas locais; produtos compartilhados podem exigir referência entre
-partições ou cópias controladas. Um total global de vendas exige somar
-resultados de todas as partições disponíveis. Se uma partição estiver
-indisponível, o resultado deve ser identificado como parcial.
+```sql
+SELECT *
+FROM PEDIDO
+WHERE status = 'CONCLUIDO';
+```
 
-Uma transação local não garante atomicidade entre duas partições. Duas
-fases (2PC) coordenam confirmação, mas têm custo e podem manter recursos
-bloqueados; compensações são outra estratégia, com semântica diferente.
-Particionamento interno de tabela em um servidor não é automaticamente
-sharding entre servidores.
+Nesse caso, são exibidos apenas os pedidos com status CONCLUIDO.
 
-Limitação: labs/distribuido.py é uma simulação em arquivos locais.
-Não mede rede, consenso, failover ou transações distribuídas reais.
-12.2 Banco orientado a objetos
-O ZODB persiste objetos Python com identidade e referências. O exemplo
-cria um cliente PJ e dois pedidos que apontam para o mesmo objeto. Ao
-executar novamente, é possível abrir o armazenamento e observar os
-objetos persistidos. A segunda execução demonstra persistência entre
-execuções; rollback desfaz alterações ainda não confirmadas.
+### 4.4 – Funções de agregação
 
-Uma classe Python, um ORM ou um JSON serializado não transforma, por si
-só, um banco relacional em banco orientado a objetos. O armazenamento
-local do exercício também não é uma implantação distribuída e deve ser
-aberto por um processo por vez.
-12.3 Documentos JSON e grafos
-O MySQL permite armazenar documentos em campos JSON e consultar relações
-de grafo por CTE recursiva. Isso demonstra recursos de representação e
-consulta, mas não transforma o MySQL em um banco documental ou de grafos
-nativo.
+Também podem ser utilizadas funções como COUNT, SUM, AVG, MIN e MAX para analisar os dados.
 
-Um catálogo com atributos variáveis pode ser representado como documento
-JSON. Uma rede de recomendações pode ser representada por vértices e
-arestas. Em ambos os casos, é preciso avaliar integridade, redundância,
-consultas e evolução dos dados. Se o grafo tiver ciclos, a consulta deve
-impedir revisitas, não depender apenas de limite de profundidade.
-12.4 Chave-valor com Redis
-Redis armazena valores associados a chaves e permite operações rápidas
-por chave, decrementos e expiração. No exercício, SET, GET, DECRBY
-e TTL demonstram essas operações. A chave de saldo do Redis é didática
-e não atualiza o estoque do MySQL. Não se deve manter dois saldos como
-fontes concorrentes da verdade sem uma estratégia de consistência.
-12.5 Comparação dos modelos
-  Modelo                  Estrutura principal     Ponto de análise
-  Relacional              Tabelas, chaves e       Integridade e junções
-relacionamentos         
+Exemplo:
 
-  Orientado a objetos     Objetos persistentes e  Identidade e
-referências             hierarquias
+```sql
+SELECT COUNT(*) AS total_pedidos
+FROM PEDIDO;
+```
 
-  Documental              Documentos com          Dados agregados e
-atributos variáveis     evolução
+Essa consulta conta quantos pedidos estão cadastrados.
 
-  Chave-valor             Chave associada a um    Acesso direto e
-valor                   expiração
+### 4.5 – Interpretação
 
-  Grafo                   Vértices e arestas      Travessia de
-relacionamentos
-Distribuído             Dados/serviços em       Particionamento,
-vários nós              réplica e coordenação
-Distribuído não é uma categoria oposta a relacional ou documental:
-diferentes modelos podem ser distribuídos. NoSQL também não significa
-ausência de transações ou de esquema.
-13. Limitações, evidências e autoria
-Este relatório separa: - Medição: resultado obtido por comando ou
-script no Codespace, com saída registrada. - Simulação:
-comportamento demonstrado em arquivos locais ou ambiente didático. -
-Proposta: estratégia sugerida, ainda não validada por execução.
+As consultas permitem visualizar os dados de diferentes formas. Com os relacionamentos e filtros, é possível obter informações mais completas sem precisar armazenar os mesmos dados em várias tabelas.
 
-Devem ser anexadas ou mantidas em evidencias/ as saídas necessárias:
-versões, dependências, consultas, planos de execução, concorrência,
-permissões e restauração. Antes de publicar, revisar os arquivos e
-remover credenciais. Não anexar .env, senhas ou informações de acesso.
+---
 
-O que ainda falta conferir antes de entregar: preencher hash do commit;
-confirmar os resultados dos testes de especialização; completar os
-valores observados das seis experiências de concorrência; anexar os
-planos antes/depois do índice; registrar checksum, comparação e tempo de
-restauração; registrar as execuções de distribuição, ZODB, JSON/grafo e
-Redis que foram efetivamente realizadas.
+## 5. Administração do banco de dados
+
+A administração envolve ações para melhorar o desempenho, organizar o acesso e facilitar o uso do banco.
+
+### 5.1 – Índices
+
+Os índices ajudam a acelerar consultas que procuram informações em determinadas colunas.
+
+Exemplo:
+
+```sql
+CREATE INDEX idx_pedido_cliente
+ON PEDIDO(cid);
+```
+
+Esse índice pode ajudar nas consultas que procuram pedidos por cliente.
+
+Por outro lado, muitos índices podem aumentar o espaço ocupado e deixar operações de inserção, atualização e exclusão mais lentas.
+
+**Medição de desempenho:** preencher com os resultados reais da comparação antes e depois da criação do índice.
+
+### 5.2 – Views
+
+Uma VIEW é uma consulta salva no banco de dados. Ela permite visualizar informações sem precisar escrever a mesma consulta toda vez.
+
+Exemplo:
+
+```sql
+CREATE VIEW pedidos_concluidos AS
+SELECT *
+FROM PEDIDO
+WHERE status = 'CONCLUIDO';
+```
+
+Depois, a view pode ser consultada normalmente:
+
+```sql
+SELECT * FROM pedidos_concluidos;
+```
+
+### 5.3 – Triggers
+
+Uma TRIGGER é uma ação executada automaticamente quando ocorre um evento em uma tabela, como INSERT, UPDATE ou DELETE.
+
+Ela pode ser utilizada para registrar alterações ou aplicar regras específicas.
+
+### 5.4 – Permissões
+
+As permissões controlam o que cada usuário pode fazer no banco.
+
+Por exemplo, um usuário pode ter permissão apenas para consultar dados, enquanto outro pode inserir, atualizar e excluir registros.
+
+Isso ajuda a evitar alterações indevidas.
+
+---
+
+## 6. Transações e concorrência
+
+As transações permitem executar um conjunto de operações como uma única unidade de trabalho.
+
+### 6.1 – Propriedades ACID
+
+As transações possuem quatro propriedades importantes:
+
+| Propriedade | Significado |
+|---|---|
+| Atomicidade | Todas as operações são concluídas ou nenhuma é aplicada. |
+| Consistência | Os dados devem continuar respeitando as regras do banco. |
+| Isolamento | Uma transação não deve interferir indevidamente em outra. |
+| Durabilidade | Depois do COMMIT, os dados permanecem salvos. |
+
+### 6.2 – COMMIT e ROLLBACK
+
+O COMMIT confirma as alterações realizadas:
+
+```sql
+COMMIT;
+```
+
+O ROLLBACK desfaz as alterações ainda não confirmadas:
+
+```sql
+ROLLBACK;
+```
+
+### 6.3 – Concorrência
+
+A concorrência acontece quando duas ou mais sessões acessam ou modificam o banco ao mesmo tempo.
+
+Isso pode causar problemas quando uma sessão altera dados que outra também está utilizando.
+
+Uma forma de reduzir esses problemas é utilizar transações, bloqueios e níveis de isolamento adequados.
+
+### 6.4 – Testes de transações
+
+| Cenário | Resultado observado | Interpretação |
+|---|---|---|
+| Chave estrangeira inválida | Inserção rejeitada. | O banco impediu a referência a um cliente inexistente. |
+| Chave primária duplicada | Inserção rejeitada. | A chave primária impede registros duplicados. |
+| Quantidade igual a zero | Inserção rejeitada. | A restrição CHECK impediu um valor inválido. |
+| COMMIT e ROLLBACK | Utilizados nos testes. | Permitem confirmar ou desfazer alterações. |
+
+Os testes de concorrência entre duas sessões devem ser registrados separadamente, caso tenham sido executados.
+
+---
+
+## 7. Recuperação e backup
+
+O backup é uma cópia de segurança dos dados. Ele é importante para evitar a perda de informações em caso de falhas ou exclusões acidentais.
+
+### 7.1 – Importância do backup
+
+Manter cópias de segurança permite recuperar o banco quando ocorre algum problema.
+
+O backup deve ser armazenado em um local seguro e separado do ambiente principal.
+
+### 7.2 – Restauração
+
+A restauração consiste em utilizar um backup para recuperar os dados do banco.
+
+Depois da restauração, é importante conferir se as tabelas e os registros estão presentes e se os dados continuam corretos.
+
+### 7.3 – Verificação
+
+Para comprovar a recuperação, devem ser registrados:
+
+- Nome do arquivo de backup.
+- Resultado do checksum, quando utilizado.
+- Resultado da restauração.
+- Quantidade de registros antes e depois.
+- Tempo gasto no procedimento.
+
+**Resultado do teste:** preencher com os dados reais da execução. Não considerar a restauração concluída sem realizar a verificação.
+
+---
+
+## 8. Modelos de dados e distribuição
+
+Existem diferentes formas de organizar e distribuir informações, dependendo da necessidade do sistema.
+
+### 8.1 – Particionamento
+
+O particionamento divide uma tabela grande em partes menores, facilitando a organização e podendo melhorar determinadas consultas.
+
+### 8.2 – Replicação
+
+A replicação mantém cópias dos dados em outros servidores.
+
+Ela pode ajudar na disponibilidade e na distribuição das consultas, mas exige atenção para evitar diferenças entre as cópias.
+
+### 8.3 – Diferença entre particionamento e replicação
+
+| Particionamento | Replicação |
+|---|---|
+| Divide os dados em partes. | Mantém cópias dos dados. |
+| Cada parte armazena uma parcela das informações. | Os servidores possuem cópias das informações. |
+| Pode ajudar na organização e no desempenho. | Pode ajudar na disponibilidade e nas consultas. |
+
+### 8.4 – Consistência
+
+Em sistemas distribuídos, pode existir um intervalo entre a atualização de um dado e sua atualização nas outras cópias.
+
+Por isso, é necessário escolher uma estratégia de consistência de acordo com a necessidade da aplicação.
+
+---
+
+## 9. Outros modelos de armazenamento
+
+Além dos bancos relacionais, existem outros modelos que podem ser utilizados dependendo do tipo de informação.
+
+### 9.1 – JSON
+
+O JSON permite armazenar informações em uma estrutura de chave e valor, sendo bastante utilizado na troca de dados entre aplicações.
+
+Exemplo:
+
+```json
+{
+  "nome": "Produto de exemplo",
+  "quantidade": 10,
+  "preco": 25.50
+}
+```
+
+### 9.2 – Chave-valor
+
+Nesse modelo, cada informação é armazenada associada a uma chave.
+
+É um formato simples e pode ser utilizado em sistemas de cache e armazenamento rápido.
+
+### 9.3 – Bancos orientados a grafos
+
+Os bancos de grafos organizam os dados por meio de nós e relacionamentos.
+
+São úteis quando as conexões entre as informações são muito importantes, como em redes sociais e sistemas de recomendação.
+
+### 9.4 – Comparação
+
+Cada modelo possui uma finalidade diferente. Bancos relacionais são bons para dados estruturados e relacionamentos com regras bem definidas. Já os modelos JSON, chave-valor e grafos atendem necessidades específicas.
+
+---
+
+## 10. ZODB e armazenamento de objetos
+
+O ZODB é um banco de dados orientado a objetos utilizado com Python.
+
+Diferente de um banco relacional tradicional, ele permite armazenar objetos Python diretamente, sem precisar organizar todas as informações em tabelas relacionais.
+
+Esse tipo de armazenamento pode ser interessante em aplicações que trabalham bastante com objetos, mas não substitui automaticamente um banco relacional em todos os cenários.
+
+---
+
+## 11. Redis
+
+O Redis é um sistema de armazenamento de dados que trabalha principalmente com estruturas em memória.
+
+Ele é bastante utilizado para cache, sessões e armazenamento rápido de informações.
+
+Uma vantagem é a velocidade de acesso. Porém, sua utilização depende da necessidade do sistema e da configuração de persistência dos dados.
+
+---
+
+## 12. Limitações e dificuldades encontradas
+
+Durante a atividade, foi necessário configurar o ambiente, iniciar os serviços, acessar o MySQL e executar comandos SQL.
+
+Algumas etapas exigiram atenção, principalmente na configuração do Docker, na conexão com o banco e na utilização das restrições de integridade.
+
+Também foi possível perceber que nem todas as regras de negócio podem ser garantidas apenas com chaves estrangeiras. Algumas exigem validações adicionais, transações e controle de concorrência.
+
+### 12.1 – Limitações dos testes
+
+Os resultados apresentados devem ser diferenciados entre:
+
+- **Teste realizado:** operação executada e resultado observado no ambiente.
+- **Simulação:** situação utilizada para explicar como determinado recurso funciona.
+- **Proposta:** solução sugerida, mas que não foi necessariamente implementada ou testada.
+
+Medições de desempenho, concorrência e recuperação devem ser apresentadas somente quando forem realmente executadas.
+
+---
+
+## 13. Autoria e conclusão
+
+A atividade permitiu colocar em prática conceitos importantes de banco de dados, como modelagem, normalização, consultas SQL, integridade, transações e administração.
+
+Também ajudou a entender melhor como funciona a utilização de um banco de dados em um ambiente de desenvolvimento com Docker, Python e MySQL.
+
+Durante o desenvolvimento, foram realizadas consultas e testes para verificar o comportamento das restrições do banco e compreender como elas ajudam a manter os dados organizados e consistentes.
+
+O trabalho foi desenvolvido pelos integrantes identificados no início deste relatório, com apoio das orientações e materiais disponibilizados na disciplina.
+
+**Observação:** os resultados e as evidências devem corresponder às atividades realmente executadas. As partes que ainda não foram testadas precisam ser completadas antes da entrega.

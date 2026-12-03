@@ -818,94 +818,266 @@ Também foi possível observar que os índices trazem benefícios, mas possuem c
 
 ## 10. Backup, recuperação e continuidade
 
-### 10.1 Comparação entre as bases
+### 10.1 – Criação do backup
 
-O backup realizado pelo script contempla a base original `loja_cerrado`. A restauração é feita em uma nova base, sem apagar a origem.
+Primeiro, executei o comando `bash scripts/backup.sh`, que criou uma cópia de segurança do banco `loja_cerrado`.
 
-A conferência deve comparar a quantidade de registros e os dados de cada tabela nas duas bases, utilizando as chaves primárias para verificar se as linhas correspondem.
+O arquivo gerado foi `backups/loja_20261203T181330Z.sql`.
 
-Na carga original, os valores esperados são:
+Depois, utilizei o script de restauração para recuperar o backup em uma nova base de dados, sem alterar a original.
 
-- Clientes: 5 registros.
-- Itens: 9 registros.
-- Soma geral de `SUM(qtd*preco)`: R$ 4.220,00, considerando todos os estados dos pedidos.
+A restauração foi concluída com sucesso. Na conferência, foram encontrados:
 
-Esse valor não deve ser confundido com o faturamento dos pedidos concluídos, que corresponde a R$ 2.420,00.
+- 5 clientes;
+- 9 itens;
+- Total de R$ 4.220,00.
 
-O checksum do arquivo de backup permite verificar sua integridade, mas não comprova sozinho que todos os dados foram restaurados corretamente. Para isso, é necessário comparar as tabelas e seus registros.
+### 10.2 – Comparação entre a base original e a restaurada
 
-### 10.2 Teste de restauração de backup antigo
+Comparei as tabelas das duas bases, verificando os registros por suas chaves primárias.
 
-O procedimento consiste em realizar um backup da origem e guardar o arquivo gerado. Em seguida, é inserido um registro de teste na base original, utilizando uma transação confirmada com COMMIT.
+O resultado foi que todas as tabelas apresentaram zero registros faltando e zero registros extras na cópia restaurada.
 
-Depois, o backup anterior é restaurado em uma nova base. Como o arquivo foi gerado antes da inserção, o registro de teste não deve aparecer na cópia restaurada.
+Isso mostrou que os dados foram recuperados corretamente e estavam iguais aos da base original no momento em que o backup foi realizado.
 
-Por fim, o registro de teste é removido da origem de forma controlada, preservando os dados originais.
+Também é importante lembrar que o checksum confirma a integridade do arquivo, mas não garante sozinho que os dados foram restaurados corretamente. Por isso, fiz a comparação diretamente no banco.
 
-Esse experimento demonstra que a restauração recupera o estado existente no momento em que o backup foi produzido, e não alterações posteriores.
+### 10.3 – Teste de recuperação de dados
 
-### 10.3 RPO e RTO
+Para testar a restauração, inseri um cliente de teste na base original:
 
-Para o laboratório, podem ser definidas as seguintes metas:
+- ID: 6;
+- Nome: Cliente Teste Backup;
+- Cidade: Paracatu.
 
-- **RPO de 24 horas:** tolerar a perda de até 24 horas de alterações, considerando a realização de um backup diário.
-- **RTO de 1 hora:** estabelecer como meta recuperar e disponibilizar o banco em até uma hora após a identificação da falha.
+Depois, comparei as duas bases. O resultado foi:
 
-O RPO representa a quantidade máxima de dados que se aceita perder, medida em tempo. O RTO representa o prazo desejado para recuperar o serviço.
+| Base | Registros encontrados |
+|---|---:|
+| Original | 1 |
+| Restaurada | 0 |
 
-O tempo apresentado pelos comandos SQL não representa necessariamente o RTO completo, pois a recuperação também envolve detecção da falha, preparação do ambiente, validação dos dados e retorno da aplicação.
+Isso aconteceu porque o backup foi feito antes da inserção do cliente. Portanto, a base restaurada não possuía essa alteração.
 
-### 10.4 Proteção e retenção dos backups
+Após o teste, removi o cliente de teste da base original. O comando confirmou a remoção de um registro.
 
-Os backups devem ser armazenados fora do ambiente de origem, preferencialmente em armazenamento externo ou isolado. Manter os arquivos apenas na pasta `backups/` do mesmo Codespace não protege contra a perda completa desse ambiente.
+### 10.4 – Definição de RPO e RTO
 
-Também são recomendadas as seguintes medidas:
+Para o nosso laboratório, defini as seguintes metas:
 
-- Restringir o acesso aos arquivos de backup.
-- Utilizar criptografia durante o armazenamento e a transferência.
-- Definir uma política de retenção com backups diários, semanais e mensais.
-- Realizar testes periódicos de restauração.
-- Manter cópias em ambientes separados para reduzir o risco de perda simultânea.
+- **RPO de 24 horas:** significa que, em caso de falha, aceitamos perder no máximo um dia de alterações. Por isso, o backup deve ser realizado diariamente.
+- **RTO de 2 horas:** é o tempo máximo planejado para recuperar o banco de dados e deixar o ambiente funcionando novamente.
 
-### 10.5 Recuperação point-in-time (PITR)
+Esses valores são metas propostas para o projeto, não tempos medidos durante o teste. O tempo real também depende da identificação do problema, da restauração, da validação dos dados e da volta da aplicação.
 
-A recuperação point-in-time permite restaurar o banco para um momento específico, utilizando um backup completo consistente e a sequência de binlogs gerados posteriormente.
+### 10.5 – Proteção dos backups
 
-O procedimento exige:
+Para melhorar a segurança dos arquivos de backup, algumas medidas podem ser adotadas:
 
-1. Criar e armazenar um backup base consistente.
-2. Preservar os binlogs produzidos após esse backup.
-3. Registrar a posição ou GTID correspondente ao backup.
-4. Restaurar o backup base.
-5. Reaplicar os eventos dos binlogs até o momento desejado.
+- Manter uma cópia fora do ambiente do Codespace.
+- Utilizar criptografia para proteger os arquivos.
+- Permitir acesso somente a pessoas autorizadas.
+- Manter cópias diárias por 7 dias e semanais por 4 semanas.
+- Realizar testes de restauração periodicamente.
 
-É necessário manter os arquivos de log pelo período adequado para permitir a recuperação. O dump fornecido, sozinho, não configura recuperação point-in-time, pois não garante a disponibilidade e a sequência necessária dos binlogs.
+Guardar o backup somente dentro da pasta `backups/` do Codespace não é suficiente, pois uma perda do próprio ambiente também pode comprometer esses arquivos.
 
-### 10.6 Backup e restauração da nf3_lab
+### 10.6 – Recuperação até um ponto no tempo (PITR)
 
-Caso seja necessário preservar os experimentos, a base `nf3_lab` também deve ser incluída no procedimento de backup e restauração.
+O PITR permite recuperar o banco de dados até um momento específico. Para isso, é necessário ter um backup completo e consistente, além dos arquivos de log binário (binlogs) gerados depois dele.
 
-Entretanto, não basta renomear o esquema no dump e presumir que a cópia funcionará de forma independente. A view existente em `nf3_lab` consulta dados da base `loja_cerrado` e possui um definidor, criando dependências entre os esquemas.
+Com esses arquivos, é possível reproduzir as alterações até o momento desejado, desde que as posições ou identificações dos logs sejam conhecidas e estejam disponíveis.
 
-Devem ser verificadas e tratadas as seguintes dependências:
+O backup realizado neste laboratório, sozinho, não configura o PITR. Também seria necessário manter os binlogs e testar o processo de recuperação.
 
-- Views e suas referências a tabelas de outros esquemas.
-- Definidores e permissões utilizados pelas views.
-- Rotinas e procedimentos armazenados.
-- Triggers e tabelas relacionadas.
-- Contas de usuários e privilégios concedidos.
-- Referências entre as bases e objetos que dependem de nomes específicos.
+### 10.7 – Backup do banco nf3_lab
 
-Também é necessário exportar e recriar as contas e os GRANTs necessários, pois um dump de dados não substitui a exportação das permissões.
+O procedimento utilizado realiza o backup do banco `loja_cerrado`. Para preservar também o banco `nf3_lab`, seria necessário criar um backup separado, incluindo suas tabelas, dados, views, procedures e triggers.
 
-O parâmetro `--single-transaction` permite obter um snapshot consistente para tabelas transacionais, como InnoDB, sob as condições apropriadas. Durante o dump, deve-se evitar DDL concorrente para não comprometer a consistência. Por fim, a restauração precisa ser testada para verificar se os dados, objetos e permissões foram recuperados corretamente.
-## 11. Redis
+Também seria necessário revisar as dependências entre os bancos. Um exemplo é a view `V_VENDAS_CONCLUIDAS`, que consulta informações de `loja_cerrado`. Ao restaurar em outro ambiente, essa referência precisaria ser ajustada.
 
-O Redis é um sistema de armazenamento de dados que trabalha principalmente com estruturas em memória.
+Os usuários e as permissões também devem ser configurados separadamente, pois não basta restaurar apenas as tabelas e os dados para recuperar todo o ambiente.
 
-Ele é bastante utilizado para cache, sessões e armazenamento rápido de informações.
+### 10.8 – Conclusão
 
-Uma vantagem é a velocidade de acesso. Porém, sua utilização depende da necessidade do sistema e da configuração de persistência dos dados.
+Com essa atividade, consegui realizar um backup, restaurá-lo em uma nova base e comparar os dados com a origem. Também fiz um teste inserindo um registro depois do backup para verificar se ele apareceria na restauração.
+
+O teste mostrou a importância de manter cópias de segurança atualizadas e de verificar se a restauração realmente funciona. Além disso, entendi que a continuidade do banco depende não apenas do backup, mas também da segurança dos arquivos, dos logs e de um procedimento de recuperação bem definido.
+
+## 11. Projeto físico e administração integrada
+
+### 11.1 – Esquema lógico e regras do banco
+
+O banco `loja_cerrado` possui as seguintes tabelas e relacionamentos:
+
+- **CLIENTE:** armazena os dados dos clientes.
+- **CLIENTE_PF:** armazena informações específicas de pessoas físicas.
+- **CLIENTE_PJ:** armazena informações específicas de pessoas jurídicas.
+- **ENDERECO_ENTREGA:** registra os endereços de entrega dos clientes.
+- **PEDIDO:** registra os pedidos realizados pelos clientes.
+- **ITEM:** relaciona os pedidos aos produtos, armazenando quantidade e preço.
+- **PRODUTO:** armazena os produtos disponíveis.
+
+As principais chaves e relacionamentos são:
+
+- `CLIENTE.cid` é a chave primária.
+- `CLIENTE_PF.cid` e `CLIENTE_PJ.cid` são chaves primárias e estrangeiras para `CLIENTE`.
+- `ENDERECO_ENTREGA` possui chave primária composta por `(cid, seq)`.
+- `PEDIDO.pid` é a chave primária e `PEDIDO.cid` referencia `CLIENTE`.
+- `ITEM` possui chave primária composta por `(pid, rid)`, com referências para `PEDIDO` e `PRODUTO`.
+- `PRODUTO.rid` é a chave primária.
+
+As chaves estrangeiras garantem que os relacionamentos apontem para registros existentes. Porém, algumas regras de negócio não são totalmente garantidas pelas constraints atuais. Por exemplo, garantir que cada cliente pertença a exatamente um subtipo (PF ou PJ) e impedir a conclusão de um pedido sem itens exige validações adicionais.
+
+### 11.2 – Tipos, charset, integridade e índices
+
+O banco utiliza o mecanismo **InnoDB**, que oferece transações, bloqueios e suporte às chaves estrangeiras.
+
+O charset utilizado é `utf8mb4`, com collation `utf8mb4_unicode_ci`, permitindo armazenar caracteres especiais e acentos.
+
+Os tipos utilizados incluem:
+
+- `INT` para identificadores e quantidades.
+- `VARCHAR` para nomes, cidades, descrições e status.
+- `DECIMAL(10,2)` para valores monetários.
+
+O banco também utiliza diferentes mecanismos de integridade:
+
+- Chaves primárias para evitar identificadores duplicados.
+- Chaves estrangeiras para manter os relacionamentos.
+- Restrições `CHECK` para validar quantidade, preço, sequência de endereço e status do pedido.
+
+Os índices existentes nas chaves primárias e estrangeiras ajudam nas consultas e nos relacionamentos. Também foram realizados testes com índices compostos e índices de data na tabela de pedidos em massa utilizada no laboratório.
+
+### 11.3 – Consultas e planos de execução
+
+Durante os testes, comparei consultas com e sem índices utilizando o `EXPLAIN ANALYZE`.
+
+Na tabela de pedidos em massa, uma consulta que filtrava pelo cliente e pelo status, ordenando pela data, inicialmente realizava uma varredura de aproximadamente 100 mil registros.
+
+Depois da criação do índice composto `ix_cliente_status_data (cid, status, criado_em, id)`, a consulta passou a utilizar o índice e retornar somente os registros correspondentes.
+
+Também comparei duas formas de filtrar datas. A condição utilizando intervalo de datas aproveitou o índice `ix_pedido_data (criado_em)`, enquanto a utilização de `DATE_FORMAT()` continuou realizando uma varredura completa.
+
+Esses testes mostraram que índices bem escolhidos podem melhorar bastante o desempenho. Porém, também ocupam espaço e aumentam o custo das operações de escrita.
+
+### 11.4 – Permissões e interfaces de acesso
+
+Durante os testes de permissões, foi criado o usuário `leitor_nf3`, com acesso de leitura a objetos específicos.
+
+Foi possível consultar a tabela `PRODUTO` de `loja_cerrado` e a view `V_VENDAS_CONCLUIDAS` de `nf3_lab`. Porém, uma tentativa de consultar diretamente `CLIENTE_PF` foi negada por falta de permissão.
+
+Isso demonstrou a importância de conceder somente os acessos necessários para cada usuário.
+
+Também foi utilizado Python com a biblioteca PyMySQL para acessar o banco. O script utiliza consultas parametrizadas, paginação e opções de ordenação permitidas, evitando montar consultas diretamente com valores recebidos do usuário.
+
+As views também podem funcionar como uma interface de consulta, disponibilizando informações sem exigir acesso direto a todas as tabelas.
+
+### 11.5 – Concorrência, falhas e recuperação
+
+Nos testes de transações, foram observadas situações como leitura suja, leitura não repetível, leituras fantasmas, atualização perdida e deadlock.
+
+Também foram utilizados mecanismos como `SELECT FOR UPDATE` e atualizações atômicas para evitar conflitos entre operações concorrentes.
+
+Um exemplo foi a atualização de saldo com condição, utilizando uma operação do tipo `saldo = saldo - 1 WHERE saldo >= 1`, evitando que duas operações ultrapassassem o limite disponível.
+
+Em caso de falhas, o uso de transações permite confirmar alterações com `COMMIT` ou desfazê-las com `ROLLBACK`.
+
+Na parte de recuperação, foi criado um backup, restaurado em outra base e realizada uma comparação entre os registros. Também foi testada a recuperação de um estado anterior, demonstrando que alterações realizadas depois do backup não aparecem na cópia restaurada.
+
+### 11.6 – Desafio integrador: finalizar pedido somente com itens
+
+Para atender ao desafio, foi criada a procedure `finalizar_pedido_nf3`, que recebe o identificador de um pedido e somente permite sua finalização quando ele está pendente e possui pelo menos um item.
+
+O código utilizado foi:
+
+```sql
+USE loja_cerrado;
+
+DROP PROCEDURE IF EXISTS finalizar_pedido_nf3;
+
+DELIMITER //
+
+CREATE PROCEDURE finalizar_pedido_nf3(IN p_pid INT)
+BEGIN
+    DECLARE v_status VARCHAR(12);
+    DECLARE v_itens INT DEFAULT 0;
+    DECLARE v_encontrado BOOLEAN DEFAULT TRUE;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    DECLARE CONTINUE HANDLER FOR NOT FOUND
+        SET v_encontrado = FALSE;
+
+    START TRANSACTION;
+
+    SELECT status INTO v_status
+    FROM PEDIDO
+    WHERE pid = p_pid
+    FOR UPDATE;
+
+    IF v_encontrado = FALSE THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Pedido nao encontrado';
+    END IF;
+
+    IF v_status <> 'PENDENTE' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Pedido nao esta pendente';
+    END IF;
+
+    UPDATE ITEM
+    SET qtd = qtd
+    WHERE pid = p_pid;
+
+    SELECT COUNT(*) INTO v_itens
+    FROM ITEM
+    WHERE pid = p_pid;
+
+    IF v_itens = 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Pedido sem itens nao pode ser finalizado';
+    END IF;
+
+    UPDATE PEDIDO
+    SET status = 'CONCLUIDO'
+    WHERE pid = p_pid;
+
+    COMMIT;
+
+    SELECT p_pid AS pedido_finalizado,
+           v_itens AS quantidade_itens,
+           'CONCLUIDO' AS novo_status;
+END//
+
+DELIMITER ;
+```
+
+A procedure segue uma ordem de bloqueio: primeiro bloqueia o registro de `PEDIDO` com `SELECT FOR UPDATE` e depois bloqueia os itens existentes por meio de um `UPDATE` que mantém os valores de quantidade.
+
+Essa ordem é importante porque impede que outra transação exclua os itens já encontrados durante a validação. Além disso, como existe uma chave estrangeira entre `ITEM` e `PEDIDO`, a inclusão de novos itens também precisa verificar o registro do pedido e aguarda a liberação do bloqueio.
+
+Depois dos bloqueios, a procedure conta os itens e só altera o status para `CONCLUIDO` quando encontra pelo menos um. Se ocorrer algum erro ou não houver itens, a transação é desfeita com `ROLLBACK`.
+
+**Testes realizados:**
+
+1. O pedido `102` estava pendente e possuía um item. A procedure foi executada e alterou corretamente o status para `CONCLUIDO`.
+2. Foi criado o pedido temporário `106`, sem itens. A procedure rejeitou a finalização e o pedido continuou como `PENDENTE`, confirmando o funcionamento do `ROLLBACK`.
+3. Foi criado o pedido temporário `107`, com um item. Em duas sessões diferentes, a primeira bloqueou o pedido e o item. A segunda tentou excluir o item, mas ficou aguardando a liberação do bloqueio.
+4. A primeira sessão contou o item, alterou o pedido para `CONCLUIDO` e executou `COMMIT`. A segunda conseguiu prosseguir e depois executou `ROLLBACK`, preservando o item.
+5. Os pedidos temporários `106` e `107` foram removidos ao final dos testes.
+
+### 11.7 – Conclusão
+
+Com essa etapa, consegui reunir os principais conhecimentos trabalhados durante o laboratório, envolvendo estrutura lógica, organização física, índices, permissões, transações, concorrência e recuperação de dados.
+
+O desafio integrador também mostrou, na prática, que não basta verificar se um pedido possui itens. É necessário utilizar transações e bloqueios para evitar que outra sessão altere os dados durante a validação.
+
+Assim, a finalização ficou protegida por uma transação, respeitando as regras de status e impedindo a conclusão de pedidos sem itens.
 
 ---
 

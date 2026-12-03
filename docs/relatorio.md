@@ -78,32 +78,34 @@ Mesmo armazenando os dados em um arquivo, o SQLite é um SGBD relacional, pois p
 ---
 
 ## 2. Modelo relacional, chaves, cardinalidades e especialização
+### 2.1 – Esquema lógico, cardinalidades e participação
 
-             CLIENTE
-             PK: cid
-                |
-          1     |     N
-                |
-              PEDIDO
-             PK: pid
-             FK: cid
-                |
-          1     |     N
-                |
-               ITEM
-        PK: pid + rid
-        FK: pid, rid
-        quantidade, preço
-                |
-          N     |     1
-                |
-             PRODUTO
-             PK: rid
+```text
+CLIENTE
+PK: cid
+   |
+   | 1 : 0..N
+   |
+PEDIDO
+PK: pid
+FK: cid
+   |
+   | 1 : 0..N
+   |
+ITEM
+PK: pid, rid
+FK: pid, rid
+qtd, preco
+   |
+   | N : 1
+   |
+PRODUTO
+PK: rid
 
-```
-CLIENTE 1 -------- N ENDERECO_ENTREGA
-                   PK: cid + seq
-                   FK: cid
+
+CLIENTE 1 : 0..N ENDERECO_ENTREGA
+                         PK: cid, seq
+                         FK: cid
 
 
              CLIENTE
@@ -113,18 +115,24 @@ CLIENTE 1 -------- N ENDERECO_ENTREGA
      CLIENTE_PF     CLIENTE_PJ
       PK/FK: cid    PK/FK: cid
 ```
-## 2.1 - Estratégia transacional para totalidade, disjunção e validação de pedidos
 
-A validação deve ser feita dentro de uma transação. Primeiro, cria-se o registro em CLIENTE e, em seguida, verifica-se qual subtipo será criado: CLIENTE_PF ou CLIENTE_PJ. Para garantir a disjunção, o sistema deve impedir que o mesmo cliente pertença aos dois subtipos. Para garantir a totalidade, todo cliente deve possuir obrigatoriamente um dos dois registros.
+O relacionamento entre CLIENTE e PEDIDO é 1:N, pois um cliente pode não ter pedidos ou possuir vários, enquanto cada pedido pertence a um único cliente. PEDIDO e PRODUTO possuem relacionamento N:N, representado pela tabela ITEM. Cada item pertence a um pedido e referencia um produto.
 
-Para evitar problemas de concorrência, as operações devem bloquear o registro do cliente com SELECT ... FOR UPDATE antes de verificar e inserir o subtipo. Assim, duas sessões que tentarem criar subtipos diferentes para o mesmo cliente serão executadas de forma sincronizada. A segunda sessão aguardará a primeira e, depois, encontrará o subtipo já cadastrado, impedindo a criação incompatível. Ao final, a transação deve executar COMMIT se tudo estiver correto ou ROLLBACK em caso de erro.
+A tabela ENDERECO_ENTREGA utiliza uma chave composta `(cid, seq)`, pois a sequência identifica o endereço dentro de cada cliente. Já CLIENTE_PF e CLIENTE_PJ utilizam a chave do supertipo CLIENTE como PK e FK.
 
-As chaves estrangeiras garantem que um subtipo esteja associado a um cliente existente, mas não garantem que ele pertença a apenas um subtipo. Por isso, a regra de totalidade e disjunção precisa de validação adicional, por meio de transações, bloqueios e, quando necessário, triggers ou procedimentos armazenados.
+### 2.2 – Totalidade, disjunção e concorrência
 
-No caso dos pedidos, a FK ITEM.pid → PEDIDO.pid garante apenas que o item esteja associado a um pedido existente. Ela não garante que um pedido com status CONCLUIDO tenha pelo menos um item. Para assegurar essa regra, a aplicação deve validar a existência de itens antes de alterar o status do pedido para CONCLUIDO, preferencialmente bloqueando o registro do pedido com SELECT ... FOR UPDATE. As operações de inclusão e exclusão de itens também devem respeitar esse bloqueio, evitando que outra sessão remova o último item durante a finalização.
+As chaves estrangeiras garantem que os registros de CLIENTE_PF e CLIENTE_PJ estejam associados a um cliente existente, mas não garantem que todo cliente pertença a um subtipo nem impedem que ele esteja nos dois ao mesmo tempo.
 
-Assim, as regras são verificadas de maneira consistente, mesmo quando várias sessões acessam o banco simultaneamente.
+Para controlar essas regras, pode-se utilizar uma transação com `SELECT ... FOR UPDATE` para bloquear o registro do cliente, verificar se já existe um subtipo cadastrado e permitir somente a inclusão correta. Ao final, a operação é confirmada com `COMMIT` ou desfeita com `ROLLBACK`.
 
+Esse bloqueio também ajuda a evitar conflitos entre duas sessões simultâneas, desde que todas as operações de cadastro e alteração dos subtipos sigam o mesmo procedimento.
+
+### 2.3 – Validação de pedido concluído
+
+A chave estrangeira entre ITEM e PEDIDO garante que o pedido exista, mas não garante que ele tenha pelo menos um item. Por isso, antes de alterar o status para `CONCLUIDO`, o sistema deve verificar se existe pelo menos um registro correspondente na tabela ITEM.
+
+Essa verificação deve acontecer dentro de uma transação, com o pedido bloqueado durante a validação, evitando que outra sessão altere os dados ao mesmo tempo.
 
 ---
 
@@ -171,7 +179,23 @@ O operador AND retorna apenas os registros que atendem simultaneamente a todas a
 
 Na consulta preco > 500 AND saldo > 0, somente o produto Monitor é retornado, pois possui preço acima de 500 e saldo disponível. Ao utilizar OR, outras linhas são incluídas, como produtos que possuem preço acima de 500, mas não possuem estoque, ou produtos com estoque disponível, mesmo com preço inferior a 500.
 
+Com AND:
+
+```sql
+SELECT *
+FROM ESTOQUE
+WHERE preco > 500 AND saldo > 0;
+```
+Com OR:
+
+```sql
+SELECT *
+FROM ESTOQUE
+WHERE preco > 500 OR saldo > 0;
+```
+
 ### 4.2 – UPDATE, SELECT e ROW_COUNT()
+
 
 Primeiro, utilizei um SELECT para verificar quais produtos atendiam à condição `preco > 500 AND saldo > 0`. Apenas o Monitor apareceu no resultado.
 
@@ -275,60 +299,85 @@ Considerando a carga original do banco de dados, os resultados esperados das con
 
 A consulta com RIGHT JOIN inverte a ordem das tabelas para preservar todos os registros de CLIENTE. Portanto, trocar apenas LEFT por RIGHT, mantendo a ordem das tabelas, não garante o mesmo resultado.
 
-### 5.1. Acrescentar total zero para clientes sem pedido concluído
+### 5.1 – Total zero para clientes sem pedidos concluídos
 
-Para incluir todos os clientes, inclusive aqueles que não possuem pedidos concluídos, utiliza-se LEFT JOIN em conjunto com COALESCE, que substitui valores NULL por zero.
+**Comando utilizado:**
 
 ```sql
-SELECT c.nome,
-       COALESCE(SUM(p.total), 0) AS total_pedidos
+SELECT
+    c.cid,
+    c.nome,
+    COALESCE(SUM(i.qtd * i.preco), 0) AS total_concluido
 FROM CLIENTE c
 LEFT JOIN PEDIDO p
-    ON c.cid = p.cid
+    ON p.cid = c.cid
     AND p.status = 'CONCLUIDO'
-GROUP BY c.cid, c.nome;
+LEFT JOIN ITEM i
+    ON i.pid = p.pid
+GROUP BY c.cid, c.nome
+ORDER BY c.cid;
 ```
 
-O resultado apresenta todos os clientes, incluindo Diego e Eva com total zero, pois nenhum dos dois possui pedido concluído. Os demais clientes apresentam a soma dos valores de seus pedidos concluídos.
+Utilizei LEFT JOIN para manter todos os clientes na consulta, mesmo aqueles que não possuem pedidos concluídos. A função COALESCE substitui valores nulos por zero.
 
-### 5.2. Produtos nunca vendidos em pedidos concluídos e produtos nunca presentes em ITEM
+O resultado apresentou os seguintes resultados:
 
-Para identificar produtos que nunca foram vendidos em pedidos concluídos, utiliza-se NOT EXISTS:
+- Ana: R$ 310,00
+- Bruno: R$ 980,00
+- Carla: R$ 1.130,00
+- Diego: R$ 0,00
+- Eva: R$ 0,00
+
+Dessa forma, todos os clientes aparecem no resultado, inclusive aqueles que não possuem pedidos concluídos.
+
+### 5.2 – Produtos nunca vendidos em pedidos concluídos e produtos nunca presentes em ITEM
+
+**Primeira consulta – Produtos que nunca apareceram em pedidos concluídos:**
 
 ```sql
-SELECT pr.*
+SELECT
+    pr.rid,
+    pr.descricao
 FROM PRODUTO pr
 WHERE NOT EXISTS (
     SELECT 1
     FROM ITEM i
-    JOIN PEDIDO p ON p.pid = i.pid
-    WHERE i.prid = pr.prid
+    INNER JOIN PEDIDO p ON p.pid = i.pid
+    WHERE i.rid = pr.rid
       AND p.status = 'CONCLUIDO'
 );
 ```
 
-Para identificar produtos que nunca apareceram em nenhum registro da tabela ITEM:
+**Resultado:** Cadeira e Mesa.
+
+**Segunda consulta – Produtos que nunca apareceram em nenhum pedido:**
 
 ```sql
-SELECT pr.*
+SELECT
+    pr.rid,
+    pr.descricao
 FROM PRODUTO pr
 WHERE NOT EXISTS (
     SELECT 1
     FROM ITEM i
-    WHERE i.prid = pr.prid
+    WHERE i.rid = pr.rid
 );
 ```
 
-A primeira consulta considera somente pedidos concluídos, enquanto a segunda considera todos os pedidos, independentemente do status. Portanto, um produto pode nunca ter sido vendido em um pedido concluído, mas ainda estar presente em algum pedido não concluído.
+**Resultado:** Mesa.
 
-### 5.3. Comparação entre EXISTS e IN e utilização de NOT EXISTS
+A diferença é que a primeira consulta considera apenas pedidos concluídos, enquanto a segunda verifica todos os registros da tabela ITEM, independentemente do status do pedido. A Cadeira já apareceu em algum pedido, mas não em um pedido concluído. Já a Mesa nunca foi incluída em nenhum pedido.
 
-O operador EXISTS verifica se uma subconsulta retorna pelo menos uma linha, enquanto IN verifica se um valor pertence ao conjunto de resultados de uma subconsulta.
+As duas consultas utilizam NOT EXISTS para verificar a ausência de registros relacionados.
 
-Exemplo utilizando EXISTS:
+### 5.3 – Comparação entre EXISTS, IN e NOT IN
+
+**Consulta utilizando EXISTS:**
 
 ```sql
-SELECT c.*
+SELECT
+    c.cid,
+    c.nome
 FROM CLIENTE c
 WHERE EXISTS (
     SELECT 1
@@ -337,10 +386,12 @@ WHERE EXISTS (
 );
 ```
 
-Exemplo utilizando IN:
+**Consulta utilizando IN:**
 
 ```sql
-SELECT *
+SELECT
+    cid,
+    nome
 FROM CLIENTE
 WHERE cid IN (
     SELECT cid
@@ -348,10 +399,14 @@ WHERE cid IN (
 );
 ```
 
-Para encontrar clientes que não possuem nenhum pedido, utiliza-se NOT EXISTS:
+As duas consultas retornaram os mesmos quatro clientes: Ana, Bruno, Carla e Diego. O EXISTS verifica se existe um registro relacionado, enquanto o IN verifica se o identificador está presente na lista retornada pela subconsulta.
+
+**Consulta utilizando NOT EXISTS:**
 
 ```sql
-SELECT c.*
+SELECT
+    c.cid,
+    c.nome
 FROM CLIENTE c
 WHERE NOT EXISTS (
     SELECT 1
@@ -360,15 +415,15 @@ WHERE NOT EXISTS (
 );
 ```
 
-O resultado é a cliente Eva.
+**Resultado:** Eva.
 
-O NOT IN pode apresentar problemas quando a subconsulta retorna valores NULL, pois a comparação pode resultar em UNKNOWN, impedindo o retorno esperado dos registros. Por isso, NOT EXISTS é uma alternativa mais segura nesse cenário.
+O NOT EXISTS encontra clientes que não possuem pedidos. Já o NOT IN exige cuidado quando a subconsulta pode retornar valores NULL, pois isso pode fazer a comparação resultar em desconhecido e impedir que os registros esperados sejam retornados. Por isso, NOT EXISTS costuma ser uma alternativa mais segura nesse caso.
 
 ### 5.4. Comparação entre WHERE e HAVING
 
 O WHERE filtra os registros antes do agrupamento realizado pelo GROUP BY. Já o HAVING filtra os grupos depois da aplicação das funções de agregação.
 
-Exemplo utilizando WHERE:
+Consulta utilizando WHERE:
 
 ```sql
 SELECT status, COUNT(*) AS quantidade
@@ -377,7 +432,7 @@ WHERE status = 'CONCLUIDO'
 GROUP BY status;
 ```
 
-Exemplo utilizando HAVING:
+Consulta utilizando HAVING:
 
 ```sql
 SELECT status, COUNT(*) AS quantidade
@@ -393,10 +448,11 @@ Portanto, WHERE é utilizado para filtrar linhas individuais, enquanto HAVING pe
 Para calcular corretamente o ticket médio, primeiro é necessário somar os valores dos itens de cada pedido e, posteriormente, calcular a média dos totais.
 
 ```sql
+###
 SELECT AVG(total_pedido) AS ticket_medio
 FROM (
     SELECT p.pid,
-           SUM(i.quantidade * i.preco_unitario) AS total_pedido
+           SUM(i.qtd * i.preco) AS total_pedido
     FROM PEDIDO p
     JOIN ITEM i ON i.pid = p.pid
     WHERE p.status = 'CONCLUIDO'
@@ -429,7 +485,7 @@ Considerando os resultados de referência, são identificados os clientes Ana, B
 
 ### 5.7. Representação em álgebra relacional
 
-A álgebra relacional utiliza operações como seleção, projeção, junção e diferença para representar consultas sobre relações.
+Na álgebra relacional, utilizei algumas operações para representar duas consultas feitas no banco.
 
 **Consulta 1 – Clientes de Catalão:**
 
@@ -437,177 +493,328 @@ A álgebra relacional utiliza operações como seleção, projeção, junção e
 \pi_{nome}(\sigma_{cidade='Catalão'}(CLIENTE))
 \]
 
-Nessa expressão, a seleção identifica os clientes cuja cidade é Catalão, enquanto a projeção retorna apenas seus nomes.
+Essa expressão seleciona os clientes que moram em Catalão e mostra somente seus nomes.
 
-Resultado esperado: Ana, Carla e Eva.
+**Resultado esperado:** Ana, Carla e Eva.
 
 **Consulta 2 – Clientes sem pedidos:**
 
 \[
 \pi_{cid,nome}(CLIENTE)
 -
-\pi_{cid,nome}(CLIENTE \bowtie PEDIDO)
+\pi_{cid,nome}(CLIENTE \bowtie_{CLIENTE.cid=PEDIDO.cid} PEDIDO)
 \]
 
-Nessa expressão, a junção identifica os clientes que possuem pedidos. Em seguida, a diferença remove esses clientes do conjunto original, retornando somente aqueles que não possuem pedidos.
+Nessa consulta, primeiro faço a junção entre CLIENTE e PEDIDO para identificar quem já realizou algum pedido. Depois, utilizo a diferença para encontrar os clientes que não aparecem nessa junção.
 
-Resultado : Eva.
+**Resultado:** Eva.
 
-Na álgebra relacional clássica, a projeção elimina duplicatas, pois utiliza a semântica de conjuntos. Já o SQL pode preservar registros duplicados, sendo necessário utilizar DISTINCT quando se deseja eliminar repetições.
+Também observei que a álgebra relacional trabalha com conjuntos e não repete resultados. No SQL, isso pode acontecer, sendo necessário utilizar DISTINCT quando queremos eliminar duplicatas.
 
 ## 6. Recursos complementares e SQL na aplicação
 
-**6.1. Recursos SQL e funções de janela**
+### 6.1 – Recursos complementares de SQL
 
-O script demonstra recursos como CTE, CASE, COALESCE, UNION e UNION ALL. A principal diferença entre GROUP BY e funções de janela é que GROUP BY agrupa registros, retornando uma linha por grupo, enquanto as funções de janela realizam cálculos preservando as linhas individuais.
+Executei o arquivo 04_complementos.sql e observei diferentes recursos do SQL.
 
-**6.2. SQL na aplicação Python**
+O script utilizou CTE e funções de janela para organizar e classificar os pedidos. Também utilizou CASE para classificar os pedidos de acordo com suas condições e COALESCE para substituir valores nulos por outros valores.
 
-O comando `python scripts/sql_python.py --cidade Catalao` retorna os clientes Ana, Carla e Eva. Já o comando `python scripts/sql_python.py --cidade "' OR 1=1 -- "` demonstra a proteção contra SQL Injection, pois a entrada é tratada como um valor de texto, sem alterar a estrutura da consulta SQL.
+Além disso, foram utilizadas as operações UNION e UNION ALL. A diferença observada é que UNION elimina resultados repetidos, enquanto UNION ALL mantém as repetições.
 
-**6.3. Filtro opcional e paginação no Python**
+No arquivo 04_complementos.sql, foram utilizados alguns recursos adicionais do SQL:
 
-Para implementar filtros opcionais e paginação, podem ser utilizados parâmetros `%s`, juntamente com LIMIT e OFFSET:
+- **CTE:** permite organizar uma consulta em etapas, facilitando a leitura.
+- **Funções de janela:** permitem calcular informações, como a posição de cada pedido, sem juntar os registros em uma única linha.
+- **GROUP BY:** agrupa registros para realizar cálculos, como contagens e somas.
+- **CASE:** permite criar condições e retornar resultados diferentes conforme cada situação.
+- **COALESCE:** substitui valores NULL por outro valor definido na consulta.
+- **UNION:** combina resultados de consultas e remove registros duplicados.
+- **UNION ALL:** combina os resultados mantendo possíveis duplicações.
 
-```python
-sql = "SELECT * FROM CLIENTE WHERE 1=1"
-params = []
+Durante a atividade, observei que o GROUP BY reduz os resultados agrupando registros, enquanto as funções de janela mantêm as linhas originais e acrescentam os cálculos em cada uma delas.
 
-if cidade:
-    sql += " AND cidade = %s"
-    params.append(cidade)
 
-sql += " ORDER BY cidade, cid LIMIT %s OFFSET %s"
-params.extend([10, 0])
+### 6.2 – Consulta SQL utilizando Python
 
-cursor.execute(sql, params)
+Executei o script sql_python.py utilizando o filtro de cidade Catalao. O resultado retornou três clientes: Ana, Carla e Eva.
+
+**Comando utilizado:**
+
+```bash
+python scripts/sql_python.py --cidade Catalao
 ```
 
-A utilização de parâmetros evita SQL Injection. Caso seja permitida a escolha da coluna de ordenação, deve-se utilizar uma lista de colunas autorizadas, pois placeholders não substituem nomes de colunas ou tabelas.
+A consulta funcionou corretamente e mostrou que o Python conseguiu se conectar ao MySQL e buscar os dados utilizando o filtro informado.
 
-**6.4. Procedimentos armazenados e DELIMITER**
+### 6.3 – Teste de SQL Injection
 
-Um procedimento armazenado é um conjunto de instruções SQL salvo no banco de dados e executado por meio do comando CALL. Já uma consulta enviada por driver é encaminhada pela aplicação ao banco de dados durante sua execução.
+Executei o script tentando inserir um comando SQL no filtro de cidade:
 
-No exemplo, o procedimento `listar_saldo` recebe o parâmetro `minimo` e retorna os registros da tabela ESTOQUE cujo saldo seja maior ou igual ao valor informado, ordenados pelo identificador rid.
+```bash
+python scripts/sql_python.py --cidade "' OR 1=1 -- "
+```
 
-O comando DELIMITER altera temporariamente o delimitador utilizado pelo cliente MySQL durante a criação do procedimento, permitindo utilizar ponto e vírgula dentro do bloco BEGIN e END. Ele é interpretado pelo cliente administrativo, não sendo uma instrução SQL comum enviada ao servidor.
+O programa não retornou nenhum cliente. Isso aconteceu porque o texto foi tratado como um valor comum de pesquisa, e não como um comando SQL. Com isso, o teste mostrou que a consulta utiliza parâmetros, ajudando a proteger o sistema contra SQL Injection.
+
+
+### 6.4 – Filtro e paginação utilizando Python
+
+Modifiquei o script sql_python.py para permitir filtrar os clientes por cidade, escolher a quantidade de registros por página e selecionar a coluna de ordenação.
+
+Realizei os seguintes testes:
+
+**Primeira página:**
+```bash
+python scripts/sql_python.py --limite 2 --pagina 1
+```
+Retornou Ana e Bruno.
+
+**Segunda página:**
+```bash
+python scripts/sql_python.py --limite 2 --pagina 2
+```
+Retornou Carla e Diego.
+
+**Filtro por cidade:**
+```bash
+python scripts/sql_python.py --cidade Catalao --limite 2 --pagina 1
+```
+Retornou Ana e Carla.
+
+Os testes funcionaram corretamente. Também utilizei uma lista de colunas permitidas para a ordenação, evitando que o nome da coluna seja recebido livremente na consulta SQL.
+
+
+### 6.5 – Procedimento armazenado (Stored Procedure)
+
+Criei a procedure listar_saldo, que recebe um valor mínimo e consulta os produtos da tabela ESTOQUE que possuem saldo igual ou maior que esse valor.
+
+Para testar, utilizei:
+
+```sql
+CALL listar_saldo(5);
+```
+
+O resultado apresentou três produtos: Teclado, Mouse e Monitor.
+
+A procedure fica armazenada no banco de dados e pode ser chamada sempre que necessário. Diferentemente dela, uma consulta enviada pelo Python é executada por meio do driver de conexão.
+
+O comando DELIMITER é utilizado para alterar temporariamente o delimitador no cliente MySQL, permitindo criar procedimentos com vários comandos internos.
+
 
 ## 7. Views, triggers e privilégios
 
-**7.1. Comparação entre UPDATE com COMMIT e UPDATE com ROLLBACK**
+### 7.1 – Testes com COMMIT e ROLLBACK
 
-O UPDATE seguido de COMMIT confirma permanentemente a alteração do saldo e o respectivo registro de auditoria. Já o UPDATE seguido de ROLLBACK desfaz tanto a alteração quanto o registro de auditoria, pois ambos utilizam tabelas InnoDB e participam da mesma transação.
+Realizei dois testes para verificar o funcionamento das transações e do trigger de auditoria.
 
-**7.2. Diferença entre CHECK, trigger e validação da aplicação**
+No primeiro teste, alterei o saldo do produto rid = 10 para 12 e executei COMMIT. A alteração foi confirmada e registrada na tabela AUDITORIA_ESTOQUE.
 
-CHECK estabelece restrições diretamente na tabela, garantindo que os dados atendam a determinadas condições. Trigger executa automaticamente ações em resposta a eventos como INSERT, UPDATE e DELETE. Já a validação da aplicação verifica os dados antes de enviá-los ao banco. Para regras simples, CHECK é preferível ao uso de triggers desnecessários.
+No segundo teste, tentei alterar o saldo para 15, mas executei ROLLBACK. Após consultar as tabelas, confirmei que o saldo continuou em 12 e que não foi criado um novo registro de auditoria.
 
-**7.3. Auditoria transacional**
+Isso demonstrou que a atualização e o registro feito pelo trigger participam da mesma transação. Por isso, quando a alteração é desfeita, o registro de auditoria também é desfeito.
 
-O trigger de auditoria não registra de forma permanente uma operação desfeita porque a atualização e o registro de auditoria participam da mesma transação. Portanto, quando ocorre ROLLBACK, ambos são cancelados.
+### 7.2 – CHECK, trigger e validação da aplicação
 
-**7.4. Diferença entre DEFINER e INVOKER**
+O CHECK é utilizado para definir regras diretamente na tabela, como impedir que o saldo seja negativo.
 
-DEFINER executa a view utilizando os privilégios da conta que a criou, enquanto INVOKER utiliza os privilégios do usuário que consulta a view. No projeto, a view utiliza SQL SECURITY DEFINER, permitindo acesso aos dados autorizados pelo definidor. Em produção, recomenda-se substituir o usuário root por uma conta dedicada com privilégios mínimos.
+O trigger executa ações automaticamente quando ocorre um evento no banco, como registrar alterações no estoque.
 
-**7.5. Teste de privilégios e controle de acesso**
+Já a validação da aplicação verifica os dados antes de enviá-los ao banco de dados, ajudando a evitar erros de preenchimento.
 
-A conta `leitor_nf3` possui permissão para consultar a tabela PRODUTO e a view V_VENDAS_CONCLUIDAS, mas não possui autorização para acessar o CPF dos clientes. O teste demonstra que autenticação identifica o usuário, enquanto autorização determina quais recursos ele pode acessar.
+Cada recurso tem sua função. Para regras simples, como impedir valores negativos, o CHECK costuma ser suficiente, sem necessidade de criar um trigger.
 
-Ao executar REVOKE, a permissão de consulta à view é removida e o acesso passa a ser negado. Com GRANT, a permissão é concedida novamente.
+### 7.3 – Testes de privilégios e acesso restrito
 
-**7.6. Privilégios mínimos e segurança**
+Realizei testes utilizando a conta `leitor_nf3`, que possui permissões limitadas.
 
-- Relatório: permissão somente de leitura nas tabelas e views necessárias.
-- Operação de estoque: permissões específicas para consultar e atualizar os registros de estoque.
-- Administração: permissões de gerenciamento do banco de dados, restritas aos responsáveis.
+Primeiro, consegui consultar a tabela `PRODUTO` e a view `V_VENDAS_CONCLUIDAS`. Porém, ao tentar consultar os CPFs da tabela `CLIENTE_PF`, o MySQL retornou o erro 1142, informando que o usuário não tinha permissão.
 
-Também são recomendadas a rotação periódica de credenciais, proteção das conexões, separação de usuários por função, revisão periódica dos privilégios e armazenamento seguro das senhas, evitando sua exposição em repositórios.
+Depois, consultei os privilégios com `SHOW GRANTS` e verifiquei que a conta possuía acesso somente à tabela de produtos e à view de vendas.
 
-## 8. ACID e controle de concorrência
-  
-| Cenário | Ordem A/B | Resultado observado | Causa | Correção |
-|---|---|---|---|---|
-| Leitura suja | A inicia e altera um dado sem COMMIT; B tenta ler; A executa ROLLBACK. | Com READ UNCOMMITTED, B consegue ler o valor não confirmado. Com READ COMMITTED, não consegue. | Leitura de alterações ainda não confirmadas. | Utilizar READ COMMITTED ou nível de isolamento superior. |
-| Não repetível | A lê um registro; B altera e confirma; A lê novamente. | Em READ COMMITTED, A pode encontrar um valor diferente. Em REPEATABLE READ, mantém a mesma visão da linha em leituras consistentes. | Outra transação confirmou uma alteração entre as leituras. | Utilizar REPEATABLE READ quando for necessário manter uma leitura consistente. |
-| Fantasma | A consulta registros; B insere e confirma um registro que atende ao filtro; A consulta novamente. | Em READ COMMITTED, a segunda consulta pode retornar uma linha adicional. Em REPEATABLE READ, leituras consistentes mantêm o snapshot da transação. | Inserção concorrente de registros que atendem à condição da consulta. | Utilizar REPEATABLE READ ou bloqueios de intervalo quando necessário. |
-| Atualização perdida | A e B leem o mesmo valor; ambas calculam novos valores; A atualiza e confirma; B atualiza usando o cálculo antigo. | A atualização de B sobrescreve o resultado de A. | Cálculo realizado na aplicação com dados desatualizados. | Usar UPDATE atômico, bloqueio com SELECT FOR UPDATE ou controle de versão. |
-| Bloqueio | A executa SELECT FOR UPDATE; B tenta acessar a mesma linha para atualização; A confirma a transação. | B fica aguardando o bloqueio e prossegue após a liberação por A. | Uma transação mantém um bloqueio sobre a linha utilizada pela outra. | Finalizar transações rapidamente e utilizar bloqueios somente quando necessário. |
-| Deadlock | A bloqueia o registro 1; B bloqueia o registro 2; A solicita o registro 2; B solicita o registro 1. | O SGBD identifica o deadlock, escolhe uma transação como vítima e desfaz sua execução. | Transações aguardam recursos bloqueados umas pelas outras. | Manter uma ordem consistente de aquisição dos bloqueios e tratar erros com ROLLBACK e nova tentativa. |
+Também utilizei `REVOKE` para retirar temporariamente o acesso à view. Ao tentar consultá-la novamente, recebi outro erro 1142. Em seguida, utilizei `GRANT` para devolver a permissão e confirmei que o acesso havia sido restaurado.
 
+Esses testes mostraram a importância de conceder a cada usuário somente as permissões necessárias para suas atividades.
+
+### 7.4 – Privilégios mínimos e segurança
+
+Os privilégios devem ser definidos de acordo com a função de cada usuário:
+
+- **Relatório:** permissão de leitura (`SELECT`) somente nas tabelas e views necessárias.
+- **Operação de estoque:** permissões de consulta e alteração (`SELECT`, `INSERT` e `UPDATE`) nas tabelas relacionadas ao estoque.
+- **Administração:** permissões administrativas para gerenciar tabelas, usuários e configurações do banco.
+
+A cláusula `SQL SECURITY DEFINER` faz com que a view utilize as permissões de quem a criou. Já `SQL SECURITY INVOKER` utiliza as permissões do próprio usuário que consulta a view.
+
+Em um ambiente de produção, o ideal é utilizar uma conta dedicada com poucos privilégios, em vez de utilizar o usuário `root`.
+
+Também é importante trocar as credenciais periodicamente, proteger a conexão com o banco, evitar compartilhar senhas e revisar as permissões dos usuários regularmente.
+
+## 8. Transações e concorrência
+
+### 8.1. Testes de transações
+
+Foram realizados testes de transações utilizando comandos START TRANSACTION, COMMIT e ROLLBACK. Também foi executado o script `reservar.py`, que verifica o estoque, atualiza o saldo e registra a reserva. Caso ocorra algum erro, a operação é desfeita.
+
+### 8.2. Reserva utilizando Python
+
+O script `reservar.py` foi executado com os parâmetros 10 e 1. O resultado foi uma reserva confirmada. O programa verifica se existe estoque disponível, realiza a atualização e registra a reserva no banco de dados.
+
+### 8.3. Testes de concorrência
+
+Os testes foram realizados utilizando duas sessões MySQL abertas no mesmo Codespace, permitindo observar o comportamento das transações simultâneas.
+
+**Leitura suja (Dirty Read):**
+
+Com o nível READ UNCOMMITTED, o Terminal B conseguiu visualizar o saldo 99 antes da confirmação da transação do Terminal A. Depois que foi executado ROLLBACK, o saldo voltou para 10.
+
+Ao repetir o teste com READ COMMITTED, o Terminal B não conseguiu visualizar a alteração ainda não confirmada, mostrando o saldo 10.
+
+**Leitura não repetível (Non-repeatable Read):**
+
+Com READ COMMITTED, a primeira consulta retornou saldo 10 e a segunda retornou 15, depois que o Terminal B confirmou a alteração.
+
+Com REPEATABLE READ, a primeira e a segunda consulta retornaram 15, mesmo após outra sessão alterar o saldo para 20.
+
+**Leitura fantasma (Phantom Read):**
+
+Com READ COMMITTED, a primeira consulta encontrou dois registros com preço acima de 500. Depois que o Terminal B inseriu o produto Extra, a segunda consulta encontrou três registros.
+
+Com REPEATABLE READ, a consulta continuou retornando apenas os dois registros da primeira leitura, mesmo após a inserção confirmada pelo Terminal B.
+
+**Atualização perdida (Lost Update):**
+
+As duas sessões leram o saldo inicial 10 e realizaram atualizações baseadas nesse mesmo valor. O resultado final foi 9, quando deveria ser 8.
+
+Depois, foi realizado outro teste utilizando `saldo = saldo - 1` diretamente no SQL. Dessa vez, as duas operações foram aplicadas corretamente e o saldo final ficou em 8.
+
+**Bloqueio (Lock):**
+
+Foi utilizado SELECT ... FOR UPDATE no Terminal A para bloquear a linha do estoque. O Terminal B tentou atualizar o mesmo registro e ficou aguardando.
+
+Depois que o Terminal A realizou COMMIT, o Terminal B conseguiu executar a atualização. O ROW_COUNT() retornou 1, confirmando que uma linha foi alterada.
+
+**Deadlock (Impasse):**
+
+Foi realizado um teste em que cada terminal bloqueou um registro diferente do estoque e depois tentou acessar o registro bloqueado pela outra sessão.
+
+O MySQL identificou o impasse e retornou o erro 1213 no Terminal B. A consulta SHOW ENGINE INNODB STATUS confirmou o ocorrido e mostrou que a transação 2 foi escolhida como vítima.
+
+Para evitar esse problema, é recomendado acessar os registros sempre na mesma ordem e manter as transações curtas.
+
+### 8.4. Tabela de resultados
+
+| Cenário | Resultado observado | Conclusão |
+|---|---|---|
+| Leitura suja | READ UNCOMMITTED leu 99; após ROLLBACK voltou para 10 | Permite ler dados não confirmados |
+| Leitura não repetível | READ COMMITTED leu 10 e depois 15 | Uma nova leitura pode mostrar outro valor |
+| Leitura fantasma | READ COMMITTED passou de 2 para 3 registros | Novos registros podem aparecer |
+| Atualização perdida | Duas operações deixaram saldo 9 em vez de 8 | Uma atualização sobrescreveu a outra |
+| Bloqueio | Terminal B aguardou a liberação do Terminal A | O bloqueio controla o acesso simultâneo |
+| Deadlock | MySQL identificou o impasse e desfez a transação B | Uma transação foi escolhida como vítima |
+
+### 8.5. Starvation e MVCC
+
+Starvation acontece quando uma transação fica esperando repetidamente e não consegue acessar determinado recurso. Para evitar esse problema, é importante manter as transações curtas e monitorar os tempos de espera.
+
+O MVCC (Multiversion Concurrency Control) permite que o MySQL mantenha diferentes versões dos registros. Assim, consultas consistentes podem acessar versões anteriores dos dados enquanto outra transação realiza alterações.
+
+Com esses testes, foi possível entender melhor como o banco de dados controla o acesso simultâneo, evita conflitos e mantém a consistência das informações.
 
 ## 9. Índices, plano físico e funcionamento interno
 
-### 9.1 Comparação dos planos de execução
+### 9.1. Criação e comparação dos índices
 
-A tabela `PEDIDO_MASSA`, com 100.000 registros sintéticos, permite comparar o plano de execução antes e depois da criação do índice composto `(cid, status, criado_em, id)`.
+Foi criada a tabela PEDIDO_MASSA com 100.000 pedidos sintéticos, sem alterar a tabela PEDIDO original.
 
-Antes do índice, o MySQL pode precisar realizar uma varredura completa da tabela para localizar os registros que atendem aos filtros. Depois da criação do índice, consultas compatíveis com suas colunas podem utilizar acesso por índice, reduzindo a quantidade de registros examinados.
+Antes da criação do índice, a consulta por cliente e status realizou uma varredura completa da tabela (Table Scan), percorrendo 100.000 registros e retornando 33 resultados. O tempo observado foi de aproximadamente 47,8 ms.
 
-A comparação deve considerar o tipo de acesso, as linhas estimadas e reais, a necessidade de ordenação e o tempo informado pelo `EXPLAIN ANALYZE`. Os resultados numéricos devem ser preenchidos conforme a execução, pois o ganho depende da consulta, dos dados e das condições do servidor.
+Depois da criação do índice composto `ix_cliente_status_data (cid, status, criado_em, id)`, o MySQL passou a utilizar um Covering Index Lookup, retornando os mesmos 33 registros em aproximadamente 0,028 ms.
 
-### 9.2 Seletividade e organização dos índices
+Isso mostra que o índice ajudou bastante nessa consulta específica.
 
-A seletividade representa a capacidade de um índice de reduzir a quantidade de registros encontrados. Índices com maior seletividade geralmente são mais úteis para localizar registros específicos.
+### 9.2. Seletividade e ordem das colunas
 
-A ordem das colunas é importante. No índice `(cid, status, criado_em, id)`, a busca pode aproveitar o prefixo à esquerda, começando por `cid`, depois utilizando `status` e, conforme a consulta, `criado_em` e `id`.
+A seletividade indica o quanto um índice consegue reduzir a quantidade de registros que precisam ser analisados. Quanto mais específica for a busca, maior pode ser a utilidade do índice.
 
-O índice não é adequado para todas as consultas. Uma consulta que filtre somente por `criado_em`, por exemplo, não aproveita diretamente o prefixo desse índice, pois a primeira coluna é `cid`.
+A ordem das colunas também importa. O índice criado começa por `cid`, depois `status`, `criado_em` e `id`. Isso segue o princípio do prefixo à esquerda: o índice é mais útil quando a consulta utiliza as primeiras colunas nessa ordem.
 
-### 9.3 Custo de escrita e armazenamento
+Por isso, um índice não melhora todas as consultas. A escolha depende dos filtros e da ordenação utilizados.
 
-Os índices ocupam espaço em disco e memória. Além disso, operações de INSERT, UPDATE e DELETE precisam manter as estruturas de índices atualizadas, aumentando o custo de escrita.
+### 9.3. Consultas por data
 
-Por isso, criar índices desnecessários pode prejudicar o desempenho das operações de alteração. É importante criar índices de acordo com as consultas mais frequentes e avaliar seus benefícios em relação ao custo de armazenamento e manutenção.
+Foram comparadas duas formas de consultar o mês de junho de 2026:
 
-### 9.4 Filtro direto por data e aplicação de função
+- `criado_em >= '2026-06-01' AND criado_em < '2026-07-01'`
+- `DATE_FORMAT(criado_em,'%Y-%m') = '2026-06'`
 
-A condição:
+Sem um índice específico para data, as duas consultas percorreram 100.000 registros e retornaram 9.990 resultados.
 
-`WHERE criado_em >= '2026-06-01' AND criado_em < '2026-07-01'`
+Depois foi criado o índice `ix_pedido_data (criado_em)`. A consulta utilizando intervalo passou a fazer um Index Range Scan, percorrendo os 9.990 registros encontrados, com tempo observado de aproximadamente 4,19 ms.
 
-permite delimitar o período diretamente na coluna e pode aproveitar um índice adequado iniciado por `criado_em`.
+Já a consulta com DATE_FORMAT continuou percorrendo os 100.000 registros, com tempo de aproximadamente 23,4 ms.
 
-Já aplicar uma função sobre a coluna, como `DATE(criado_em)`, pode impedir ou dificultar o uso eficiente de um índice convencional, pois o banco precisa avaliar a expressão para os registros.
+Assim, foi possível observar que utilizar intervalos diretamente na coluna indexada permite um acesso mais eficiente.
 
-O índice `(cid, status, criado_em, id)` não substitui um índice específico para data quando a consulta não utiliza as colunas anteriores do índice composto.
+### 9.4. Consultas repetidas
 
-### 9.5 Consultas quentes e frias
+A consulta por intervalo de datas foi executada três vezes seguidas, utilizando o mesmo servidor.
 
-Consultas quentes são executadas quando os dados e índices já podem estar carregados no buffer pool. Consultas frias procuram avaliar o acesso quando esses dados ainda não estão disponíveis na memória.
+Os tempos observados foram:
 
-A comparação deve ser feita com várias execuções e registro dos tempos obtidos. Abrir outro cliente MySQL não limpa o buffer pool, pois ele pertence ao servidor. Portanto, não é correto afirmar que uma consulta foi executada com cache frio apenas por utilizar outro terminal.
+- Primeira execução: 7,86 ms.
+- Segunda execução: 4,77 ms.
+- Terceira execução: 2,67 ms.
 
-### 9.6 EXPLAIN e EXPLAIN ANALYZE
+A redução dos tempos é compatível com o aquecimento do cache. Não foi considerado um teste de cache frio, pois o buffer pool não foi limpo entre as execuções.
 
-O `EXPLAIN` apresenta o plano que o MySQL pretende utilizar, incluindo informações sobre acesso e estimativas de linhas.
+### 9.5. Custo de armazenamento e manutenção
 
-O `EXPLAIN ANALYZE` executa a consulta e apresenta informações reais de execução, como linhas processadas e tempo. Assim, permite comparar estimativas com resultados observados.
+A consulta ao information_schema mostrou os seguintes valores aproximados:
 
-Os contadores globais do servidor podem incluir operações realizadas por outras sessões, por isso devem ser interpretados com cuidado.
+- Dados da tabela: 64,66 MB.
+- Índices: 5,03 MB.
+- Índice primário: 4.138 páginas.
+- Índice composto: 225 páginas.
+- Índice de data: 97 páginas.
 
-### 9.7 Redo, Undo, WAL e Buffer Pool
+Os índices ocupam espaço adicional e também aumentam o trabalho do banco nas operações de inserção, atualização e exclusão, pois precisam ser mantidos. Por isso, devem ser criados de acordo com a necessidade das consultas.
 
-Durante uma transação, o InnoDB modifica páginas de dados e índices no buffer pool. As informações necessárias para recuperação são registradas nos logs. Conforme a política de commit, o log necessário é sincronizado antes da confirmação da transação. As páginas modificadas podem ser gravadas no disco posteriormente.
+### 9.6. Funcionamento interno do InnoDB
 
-- **Redo:** registra informações que permitem refazer alterações durante a recuperação.
-- **Undo:** permite desfazer alterações e manter versões anteriores dos registros, sendo utilizado pelo MVCC.
-- **Buffer Pool:** área de memória que armazena páginas de dados e índices. Algumas páginas podem estar modificadas e ainda não ter sido gravadas no disco.
-- **Binlog:** registra eventos utilizados em replicação e recuperação até um ponto no tempo. É diferente do redo log, que atua na recuperação física do mecanismo.
-- **Checkpoint:** representa o avanço da gravação das páginas modificadas e ajuda a limitar o trabalho necessário durante a recuperação.
+O script `08_motor.sql` permitiu observar informações internas do MySQL.
 
-O WAL (Write-Ahead Logging) determina que as informações de log necessárias sejam persistidas antes da gravação da página correspondente. Isso não significa que todas as páginas alteradas precisem ser gravadas no disco a cada COMMIT.
+O buffer pool estava configurado com 128 MiB e 8.192 páginas. No momento da coleta, havia 4.945 páginas de dados e nenhuma página suja.
 
-### 9.8 Shadow Paging e recuperação
+Também foram observados os contadores de leitura do buffer pool: 454.765 solicitações de leitura e 1.089 leituras físicas.
 
-Shadow Paging é uma estratégia alternativa de recuperação que preserva páginas originais e grava alterações em novas páginas. Após a conclusão da transação, uma referência é atualizada para apontar para a nova estrutura.
+**Redo:** registra informações necessárias para refazer alterações durante a recuperação do banco.
 
-Essa técnica é apresentada como alternativa conceitual e não deve ser atribuída ao funcionamento padrão do InnoDB, que utiliza logs de redo e undo.
+**Undo:** guarda informações que permitem desfazer alterações e recuperar versões anteriores dos registros, também sendo utilizado pelo MVCC.
 
-Uma reinicialização limpa do contêiner não comprova a recuperação após uma falha inesperada de energia. Portanto, a recuperação de falhas não deve ser considerada validada apenas porque o MySQL foi reiniciado.
+**WAL:** significa Write-Ahead Logging. O log necessário precisa ser persistido antes que as páginas correspondentes sejam gravadas no disco. Isso não significa que todas as páginas sejam gravadas a cada COMMIT.
 
----
+**Buffer pool:** é a área de memória utilizada pelo InnoDB para armazenar páginas de dados e índices, reduzindo a necessidade de acessar o disco.
+
+**Binlog:** registra eventos do banco e pode ser utilizado em replicação e recuperação até determinado ponto no tempo. É diferente do redo log.
+
+**Checkpoint:** indica o avanço da gravação das páginas modificadas e ajuda a controlar o trabalho necessário para recuperação do banco.
+
+Os parâmetros observados foram `innodb_flush_log_at_trx_commit = 1` e `sync_binlog = 1`, indicando configurações de sincronização dos logs a cada confirmação de transação.
+
+### 9.7. Shadow Paging
+
+Shadow Paging é uma estratégia alternativa de recuperação de banco de dados. Ela trabalha com cópias das páginas modificadas, mantendo as páginas originais até que a nova versão esteja pronta.
+
+Quando a operação é confirmada, a referência passa para a nova estrutura. Caso ocorra uma falha antes da confirmação, a estrutura original pode ser mantida.
+
+Essa estratégia foi apresentada apenas como conceito, pois o InnoDB utiliza mecanismos baseados em logs, como redo e undo.
+
+### 9.8. Conclusão
+
+Com essa prática, foi possível entender como os índices influenciam o desempenho das consultas e como o MySQL escolhe os planos de execução.
+
+Também foi possível observar que os índices trazem benefícios, mas possuem custos de armazenamento e manutenção. Por fim, a análise do InnoDB ajudou a compreender como o banco utiliza memória, logs e checkpoints para manter a consistência e permitir a recuperação dos dados.
+
 
 ## 10. Backup, recuperação e continuidade
 

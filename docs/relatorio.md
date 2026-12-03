@@ -173,18 +173,37 @@ Na consulta preco > 500 AND saldo > 0, somente o produto Monitor é retornado, p
 
 ### 4.2 – UPDATE, SELECT e ROW_COUNT()
 
+Primeiro, utilizei um SELECT para verificar quais produtos atendiam à condição `preco > 500 AND saldo > 0`. Apenas o Monitor apareceu no resultado.
+
 ```sql
-SELECT pr.*
-FROM PRODUTO pr
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM ITEM i
-    JOIN PEDIDO p ON p.pid = i.pid
-    WHERE i.prid = pr.prid
-      AND p.status = 'CONCLUIDO'
-);
+SELECT *
+FROM ESTOQUE
+WHERE preco > 500 AND saldo > 0;
 ```
-O SELECT permite verificar previamente os registros que serão alterados. O UPDATE aumenta o preço em 10% dos produtos que atendem à condição estabelecida. Por fim, ROW_COUNT() retorna a quantidade de linhas efetivamente modificadas. Considerando os dados iniciais, o resultado esperado é 1.
+
+Em seguida, executei o UPDATE para aumentar o preço em 10% dos produtos que atendiam à condição.
+
+```sql
+UPDATE ESTOQUE
+SET preco = preco * 1.10
+WHERE preco > 500 AND saldo > 0;
+
+SELECT ROW_COUNT() AS registros_alterados;
+```
+
+O resultado de `ROW_COUNT()` foi **1**, confirmando que um registro foi alterado.
+
+Por fim, consultei novamente o Monitor:
+
+```sql
+SELECT *
+FROM ESTOQUE
+WHERE rid = 40;
+```
+
+O resultado mostrou que o preço passou de R$ 900,00 para R$ 990,00, enquanto o saldo permaneceu em 5 unidades.
+
+Com isso, confirmei que a atualização foi realizada corretamente e que somente o produto que atendia aos critérios foi alterado.
 
 
 ### 4.3 – Diferença entre DELETE, TRUNCATE e DROP

@@ -112,7 +112,7 @@ CLIENTE 1 -------- N ENDERECO_ENTREGA
          |             |
      CLIENTE_PF     CLIENTE_PJ
       PK/FK: cid    PK/FK: cid
-
+```
 ## 2.1 - Estratégia transacional para totalidade, disjunção e validação de pedidos
 
 A validação deve ser feita dentro de uma transação. Primeiro, cria-se o registro em CLIENTE e, em seguida, verifica-se qual subtipo será criado: CLIENTE_PF ou CLIENTE_PJ. Para garantir a disjunção, o sistema deve impedir que o mesmo cliente pertença aos dois subtipos. Para garantir a totalidade, todo cliente deve possuir obrigatoriamente um dos dois registros.
@@ -173,16 +173,16 @@ Na consulta preco > 500 AND saldo > 0, somente o produto Monitor é retornado, p
 
 ### 4.2 – UPDATE, SELECT e ROW_COUNT()
 
-```
-SELECT *
-FROM ESTOQUE
-WHERE preco > 500 AND saldo > 0;
-
-UPDATE ESTOQUE
-SET preco = preco * 1.10
-WHERE preco > 500 AND saldo > 0;
-
-SELECT ROW_COUNT();
+```sql
+SELECT pr.*
+FROM PRODUTO pr
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM ITEM i
+    JOIN PEDIDO p ON p.pid = i.pid
+    WHERE i.prid = pr.prid
+      AND p.status = 'CONCLUIDO'
+);
 ```
 O SELECT permite verificar previamente os registros que serão alterados. O UPDATE aumenta o preço em 10% dos produtos que atendem à condição estabelecida. Por fim, ROW_COUNT() retorna a quantidade de linhas efetivamente modificadas. Considerando os dados iniciais, o resultado esperado é 1.
 
@@ -196,7 +196,7 @@ TRUNCATE: remove todos os registros da tabela, mantendo sua estrutura, sem permi
 DROP: remove completamente a tabela, incluindo seus registros e sua estrutura.
 
 Exemplos:
-```
+```sql
 DELETE FROM ESTOQUE WHERE saldo = 0;
 
 TRUNCATE TABLE ESTOQUE;
@@ -222,13 +222,13 @@ O operador = NULL não deve ser utilizado para identificar valores nulos, pois a
 
 ### 4.5 – Paginação com ORDER BY, LIMIT e OFFSET
 
-```
+```sql
 SELECT *
 FROM CLIENTE
 ORDER BY cidade, cid
 LIMIT 10 OFFSET 0;
 ```
-```
+```sql
 SELECT *
 FROM CLIENTE
 ORDER BY cidade, cid
@@ -683,7 +683,7 @@ Uma vantagem é a velocidade de acesso. Porém, sua utilização depende da nece
 
 ---
 
-## ## 12. Projeto físico e administração integrada
+### 12. Projeto físico e administração integrada
 
 ### 12.1 Esquema lógico, dependências e integridade
 
@@ -783,15 +783,3 @@ COMMIT;
 Assim, a finalização e a remoção dos itens não conseguem avançar simultaneamente para o mesmo pedido: uma operação aguarda a liberação do bloqueio da outra. A ordem de acesso é sempre PEDIDO primeiro e ITEM depois.
 
 Essa garantia depende de todas as interfaces de escrita respeitarem o protocolo. Uma aplicação que remova itens sem bloquear previamente o pedido pode comprometer a regra. Por isso, o acesso de escrita deve ser centralizado em procedimentos ou rotinas que imponham essa ordem.
-
-## 13. Autoria e conclusão
-
-A atividade permitiu colocar em prática conceitos importantes de banco de dados, como modelagem, normalização, consultas SQL, integridade, transações e administração.
-
-Também ajudou a entender melhor como funciona a utilização de um banco de dados em um ambiente de desenvolvimento com Docker, Python e MySQL.
-
-Durante o desenvolvimento, foram realizadas consultas e testes para verificar o comportamento das restrições do banco e compreender como elas ajudam a manter os dados organizados e consistentes.
-
-O trabalho foi desenvolvido pelos integrantes identificados no início deste relatório, com apoio das orientações e materiais disponibilizados na disciplina.
-
-**Observação:** os resultados e as evidências devem corresponder às atividades realmente executadas. As partes que ainda não foram testadas precisam ser completadas antes da entrega.

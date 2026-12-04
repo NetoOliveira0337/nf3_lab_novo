@@ -186,7 +186,7 @@ Mesmo assim, a normalização precisa ser aplicada de acordo com as necessidades
 
 As consultas SQL foram utilizadas para buscar informações, relacionar tabelas e analisar os dados cadastrados.
 
-### 4.1 –Comparação entre AND e OR
+### 4.1 – Comparação entre AND e OR
 
 O operador AND retorna apenas os registros que atendem simultaneamente a todas as condições estabelecidas. Já o operador OR retorna os registros que atendem a pelo menos uma das condições.
 
@@ -461,7 +461,6 @@ Portanto, WHERE é utilizado para filtrar linhas individuais, enquanto HAVING pe
 Para calcular corretamente o ticket médio, primeiro é necessário somar os valores dos itens de cada pedido e, posteriormente, calcular a média dos totais.
 
 ```sql
-###
 SELECT AVG(total_pedido) AS ticket_medio
 FROM (
     SELECT p.pid,
@@ -513,12 +512,11 @@ Essa expressão seleciona os clientes que moram em Catalão e mostra somente seu
 **Consulta 2 – Clientes sem pedidos:**
 
 \[
-\pi_{cid,nome}(CLIENTE)
--
+\pi_{cid,nome}(CLIENTE) -
 \pi_{cid,nome}(CLIENTE \bowtie_{CLIENTE.cid=PEDIDO.cid} PEDIDO)
 \]
 
-Nessa consulta, primeiro faço a junção entre CLIENTE e PEDIDO para identificar quem já realizou algum pedido. Depois, utilizo a diferença para encontrar os clientes que não aparecem nessa junção.
+Nessa consulta, primeiro faço a junção entre CLIENTE e PEDIDO para identificar quem já realizou algum pedido. Depois, utilizo a diferença entre os conjuntos para encontrar os clientes que não aparecem nessa junção.
 
 **Resultado:** Eva.
 

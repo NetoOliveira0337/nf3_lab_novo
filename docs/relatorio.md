@@ -1,11 +1,11 @@
 
 # Relatório NF3
 
-**Equipe e contribuições:** Nelson Rubens
+**Equipe e contribuições:** Nelson Rubens 
 
 **Data:** 04/12/2026  
 **Versão MySQL:** 8.4.13  
-**Commit:** `b77597d`
+**Commit de referência:** `b77597d`
 ---
 
 ## 1. Preparação do ambiente

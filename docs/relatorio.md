@@ -1,9 +1,11 @@
 
-# Relatório NF3 
+# Relatório NF3
 
+**Equipe e contribuições:** Nelson Rubens
 
-Equipe e contribuições: Nelson Rubens
-Data, versão MySQL e commit:
+**Data:** 04/12/2026  
+**Versão MySQL:** 8.4.13  
+**Commit:** `b77597d`
 ---
 
 ## 1. Preparação do ambiente
@@ -138,23 +140,33 @@ Essa verificação deve acontecer dentro de uma transação, com o pedido bloque
 
 ## 3. Normalização
 
-A normalização ajuda a organizar as tabelas e evitar repetição desnecessária de informações.
+A normalização é um processo utilizado para organizar as tabelas de um banco de dados, reduzindo repetições e evitando problemas durante inserções, atualizações e exclusões de informações.
+
+Durante a modelagem do banco, foram consideradas as três primeiras formas normais.
 
 ### 3.1 – Primeira Forma Normal (1FN)
 
 Uma tabela está na 1FN quando cada campo possui apenas um valor, sem listas ou conjuntos de informações dentro da mesma coluna.
 
+Por exemplo, em vez de armazenar vários produtos em uma única coluna de um pedido, cada produto deve ocupar seu próprio registro na tabela `ITEM`.
+
+Assim, cada linha representa um item individual do pedido.
+
 ### 3.2 – Segunda Forma Normal (2FN)
 
-A 2FN exige que a tabela esteja na 1FN e que os atributos dependam da chave primária completa.
+A 2FN exige que a tabela esteja na 1FN e que todos os atributos que não fazem parte da chave dependam da chave primária completa.
 
-Isso é importante principalmente em tabelas que possuem chave primária composta.
+Essa regra é importante principalmente em tabelas que possuem chave primária composta.
+
+No laboratório, a tabela `ITEM` utiliza uma chave composta por `pid` e `rid`, identificando o pedido e o produto. A quantidade e o preço do item estão relacionados à combinação dessas duas informações.
 
 ### 3.3 – Terceira Forma Normal (3FN)
 
-A 3FN procura evitar dependências entre atributos que não são chaves.
+A 3FN exige que a tabela esteja na 2FN e evita dependências transitivas entre atributos que não são chaves.
 
-Dessa forma, cada informação fica armazenada no lugar mais adequado, diminuindo a repetição e facilitando futuras alterações.
+Um exemplo é separar os dados específicos de pessoas físicas e jurídicas nas tabelas `CLIENTE_PF` e `CLIENTE_PJ`, mantendo os dados comuns na tabela `CLIENTE`.
+
+Dessa forma, cada tabela armazena informações relacionadas à sua própria finalidade, evitando repetições desnecessárias.
 
 ### 3.4 – Importância da normalização
 
@@ -165,8 +177,9 @@ A normalização ajuda a evitar problemas como:
 - Inconsistência entre registros.
 - Problemas ao inserir ou excluir informações.
 
-Mesmo assim, a normalização precisa ser aplicada de acordo com as necessidades do sistema.
+Durante a atividade, foi possível perceber que a organização das tabelas facilita a manutenção do banco e o relacionamento entre os registros.
 
+Mesmo assim, a normalização precisa ser aplicada de acordo com as necessidades do sistema, considerando também o desempenho das consultas.
 ---
 
 ## 4. DDL, DML, filtros e ordenação
@@ -703,14 +716,16 @@ Para evitar esse problema, é recomendado acessar os registros sempre na mesma o
 
 ### 8.4. Tabela de resultados
 
-| Cenário | Resultado observado | Conclusão |
-|---|---|---|
-| Leitura suja | READ UNCOMMITTED leu 99; após ROLLBACK voltou para 10 | Permite ler dados não confirmados |
-| Leitura não repetível | READ COMMITTED leu 10 e depois 15 | Uma nova leitura pode mostrar outro valor |
-| Leitura fantasma | READ COMMITTED passou de 2 para 3 registros | Novos registros podem aparecer |
-| Atualização perdida | Duas operações deixaram saldo 9 em vez de 8 | Uma atualização sobrescreveu a outra |
-| Bloqueio | Terminal B aguardou a liberação do Terminal A | O bloqueio controla o acesso simultâneo |
-| Deadlock | MySQL identificou o impasse e desfez a transação B | Uma transação foi escolhida como vítima |
+| Experimento | Ordem A/B | Resultado observado | Causa | Correção |
+|---|---|---|---|---|
+| Leitura suja | A alterou o saldo para 99 sem confirmar. B leu esse valor. Depois A executou ROLLBACK. | B conseguiu visualizar um valor que depois foi desfeito. | O nível READ UNCOMMITTED permite ler dados ainda não confirmados. | Utilizar READ COMMITTED ou um nível de isolamento superior. |
+| Leitura não repetível | A leu o saldo 10. B alterou para 15 e confirmou. A realizou outra leitura. | A encontrou 10 na primeira leitura e 15 na segunda. | Outra transação confirmou uma alteração entre as duas leituras. | Utilizar REPEATABLE READ ou bloqueios quando necessário. |
+| Leitura fantasma | A consultou os registros. B inseriu um novo registro que atendia ao filtro e confirmou. A consultou novamente. | Em READ COMMITTED, A encontrou um registro adicional. Em REPEATABLE READ, a consulta manteve o resultado anterior. | Uma transação inseriu registros que passaram a atender à condição da consulta. | Utilizar REPEATABLE READ ou SERIALIZABLE, conforme a necessidade. |
+| Atualização perdida | A e B leram o saldo 10. As duas calcularam 9 e realizaram a atualização. | O saldo terminou em 9, embora duas atualizações fossem esperadas. | As transações utilizaram o mesmo valor antigo para calcular a atualização. | Utilizar atualização atômica, como `saldo = saldo - 1`, com validação do saldo. |
+| Bloqueio de linha | A bloqueou um registro com SELECT FOR UPDATE. B tentou atualizar o mesmo registro. | B ficou aguardando até A liberar o bloqueio. Depois conseguiu realizar a atualização. | A primeira transação manteve um bloqueio exclusivo sobre o registro. | Manter transações curtas e utilizar bloqueios de forma planejada. |
+| Deadlock | A bloqueou o registro 10 e tentou acessar o 20. B bloqueou o 20 e tentou acessar o 10. | O MySQL identificou o deadlock e cancelou uma das transações. | Cada transação aguardava um bloqueio mantido pela outra. | Acessar registros sempre na mesma ordem e repetir a transação cancelada quando necessário. |
+
+
 
 ### 8.5. Starvation e MVCC
 
@@ -1081,103 +1096,472 @@ Assim, a finalização ficou protegida por uma transação, respeitando as regra
 
 ---
 
-### 12. Projeto físico e administração integrada
+## 12. Bancos distribuídos e modelos não convencionais
 
-### 12.1 Esquema lógico, dependências e integridade
+Nesta etapa foram estudadas diferentes formas de armazenar e organizar dados, incluindo particionamento, replicação, banco orientado a objetos, documentos JSON, grafos e chave-valor. As atividades ajudaram a entender as diferenças entre esses modelos e em quais situações cada um pode ser utilizado.
 
-O modelo da loja organiza os dados de clientes, pedidos, produtos e itens dos pedidos. Um cliente pode realizar vários pedidos, e um pedido pode conter vários produtos. A relação entre PEDIDO e PRODUTO é representada pela tabela ITEM.
+### 12.1 Particionamento horizontal e réplica assíncrona
 
-A especialização de CLIENTE em pessoa física e pessoa jurídica exige uma regra de totalidade e disjunção: cada cliente deve pertencer a exatamente um subtipo. As chaves estrangeiras garantem que o registro do subtipo corresponda a um cliente existente, mas não garantem sozinhas que todo cliente pertença a um subtipo e que não pertença aos dois simultaneamente.
+Foi executado o script:
 
-Outras regras de negócio, como impedir a finalização de pedidos sem itens, também precisam de validação transacional, pois não são garantidas apenas pelas chaves estrangeiras.
-
-### 12.2 Tipos, integridade e índices
-
-Os tipos de dados devem respeitar a natureza das informações: identificadores inteiros, valores monetários com precisão decimal, datas em tipos temporais e textos em tipos adequados ao tamanho dos dados.
-
-O charset e a collation devem ser mantidos de forma consistente entre as tabelas, garantindo armazenamento correto de caracteres e comparação adequada de textos.
-
-A integridade é garantida por chaves primárias, chaves estrangeiras, restrições UNIQUE, NOT NULL e CHECK quando aplicáveis. Regras que envolvem várias tabelas ou dependem de concorrência exigem validação adicional por transações ou triggers.
-
-A estratégia de índices deve priorizar colunas utilizadas frequentemente em filtros, relacionamentos e ordenações. O índice composto `(cid, status, criado_em, id)` foi utilizado no experimento com PEDIDO_MASSA. Sua eficiência depende da consulta respeitar o prefixo à esquerda. Índices adicionais devem ser criados somente quando os planos de execução justificarem seu custo de armazenamento e manutenção.
-
-### 12.3 Consultas e planos físicos
-
-As consultas mais relevantes envolvem a associação entre CLIENTE, PEDIDO, ITEM e PRODUTO, além de filtros por status, agrupamentos, agregações e subconsultas.
-
-Os JOINs permitem relacionar os dados das tabelas; GROUP BY e HAVING são utilizados em consultas de agregação; EXISTS e NOT EXISTS verificam a existência ou ausência de registros relacionados.
-
-A escolha de índices deve ser justificada pelos planos de execução. O EXPLAIN apresenta o plano estimado, enquanto o EXPLAIN ANALYZE executa a consulta e permite observar linhas e tempos reais. A comparação antes e depois do índice deve utilizar os valores efetivamente registrados, sem presumir percentuais de ganho.
-
-### 12.4 Permissões e interfaces de acesso
-
-A administração deve seguir o princípio do menor privilégio. Usuários de consulta recebem somente permissões de leitura sobre as tabelas e views necessárias. Operações de estoque e pedidos devem receber permissões específicas, enquanto tarefas administrativas ficam restritas a contas autorizadas.
-
-A view de vendas concluídas permite disponibilizar informações selecionadas sem expor diretamente dados pessoais desnecessários. O uso de SQL SECURITY DEFINER exige atenção às permissões do definidor e ao acesso concedido aos usuários.
-
-As aplicações devem acessar o banco por meio de drivers utilizando consultas parametrizadas. Isso reduz o risco de injeção SQL e separa os dados fornecidos pelo usuário da instrução SQL.
-
-### 12.5 Concorrência, falhas e recuperação
-
-Operações que modificam saldo, estoque ou pedidos devem ser executadas em transações. A aplicação deve verificar se a atualização foi realizada, confirmar a operação com COMMIT e executar ROLLBACK em caso de falha.
-
-Para evitar atualizações perdidas, podem ser utilizados UPDATEs condicionais e bloqueios com SELECT FOR UPDATE. A ordem de aquisição dos bloqueios deve ser consistente para reduzir deadlocks. Erros de concorrência devem ser tratados pela aplicação, com rollback e eventual nova tentativa.
-
-Backups devem ser armazenados fora do ambiente de execução, protegidos por controle de acesso e criptografia. A recuperação deve incluir comparação de registros, validação dos objetos e teste de funcionamento da aplicação. Para recuperação point-in-time, é necessário preservar os binlogs e a posição ou GTID correspondente ao backup.
-
-### 12.6 Desafio integrador: finalização de pedido com ao menos um item
-
-A finalização deve ocorrer em uma única transação. Primeiro, a aplicação bloqueia o registro do pedido com SELECT FOR UPDATE. Em seguida, verifica a existência de itens. Se houver pelo menos um, atualiza o status para `CONCLUIDO` e confirma a transação. Caso contrário, desfaz a operação.
-
-Exemplo de sequência SQL, com a decisão condicional realizada pela aplicação:
-
-```sql
-START TRANSACTION;
-
--- 1. Bloqueia o pedido.
-SELECT pid
-FROM loja_cerrado.PEDIDO
-WHERE pid = ?
-FOR UPDATE;
-
--- 2. Verifica a quantidade de itens.
-SELECT COUNT(*) AS total_itens
-FROM loja_cerrado.ITEM
-WHERE pid = ?;
-
--- 3. Se total_itens > 0, a aplicação executa:
-UPDATE loja_cerrado.PEDIDO
-SET status = 'CONCLUIDO'
-WHERE pid = ?;
-
--- 4. Se a atualização for válida:
-COMMIT;
-
--- Se o pedido não existir, não tiver itens
--- ou ocorrer uma falha:
-ROLLBACK;
+```bash
+python labs/distribuido.py
 ```
 
-O valor `CONCLUIDO` mantém o domínio de status utilizado nas consultas anteriores, sem introduzir um estado incompatível.
+O exemplo utiliza `cid % 2` como função de distribuição dos clientes entre duas partições. Dessa forma, os registros com identificadores ímpares ficam na partição 1 e os pares na partição 0.
 
-Para impedir que outra sessão remova os itens durante a validação, todas as operações que inserem ou removem itens devem seguir o mesmo protocolo: primeiro bloquear o registro correspondente em PEDIDO com SELECT FOR UPDATE e somente depois alterar ITEM.
+A distribuição observada foi:
 
-Exemplo de remoção coordenada:
+| Partição | Clientes |
+|---|---|
+| Partição 0 | Bruno (2) e Diego (4) |
+| Partição 1 | Ana (1), Carla (3) e Eva (5) |
 
-```sql
-START TRANSACTION;
+Os arquivos foram gerados em `evidencias/distribuido/`, contendo os primários e suas respectivas réplicas.
 
-SELECT pid
-FROM loja_cerrado.PEDIDO
-WHERE pid = ?
-FOR UPDATE;
+**Consulta dos clientes:**
 
-DELETE FROM loja_cerrado.ITEM
-WHERE pid = ? AND rid = ?;
+- Para consultar o cliente `cid=1`, deve ser acessada a partição 1.
+- Para consultar o cliente `cid=2`, deve ser acessada a partição 0.
 
-COMMIT;
+O particionamento horizontal divide os registros em subconjuntos diferentes. Já a replicação mantém cópias dos mesmos dados dentro de cada partição, permitindo que outra cópia seja utilizada para leitura ou recuperação.
+
+**Teste de replicação assíncrona:**
+
+Durante a execução, o cliente Ana teve sua cidade alterada no primário para `Cidade corrigida`.
+
+Antes da propagação, os resultados foram:
+
+```text
+Primario: Cidade corrigida
+Replica antes da propagacao: Catalao
 ```
 
-Assim, a finalização e a remoção dos itens não conseguem avançar simultaneamente para o mesmo pedido: uma operação aguarda a liberação do bloqueio da outra. A ordem de acesso é sempre PEDIDO primeiro e ITEM depois.
+Depois de pressionar ENTER, a réplica recebeu a alteração:
 
-Essa garantia depende de todas as interfaces de escrita respeitarem o protocolo. Uma aplicação que remova itens sem bloquear previamente o pedido pode comprometer a regra. Por isso, o acesso de escrita deve ser centralizado em procedimentos ou rotinas que imponham essa ordem.
+```text
+Replica depois: Cidade corrigida
+```
+
+Isso demonstrou que, na replicação assíncrona, a atualização pode demorar para chegar à réplica. Nesse intervalo, uma consulta feita diretamente nela pode retornar informações antigas.
+
+Para evitar esse problema em operações que precisam enxergar imediatamente uma alteração realizada, uma alternativa é encaminhar a leitura ao primário até que a réplica esteja atualizada. Esse comportamento é conhecido como leitura após escrita.
+
+**Indisponibilidade de uma partição:**
+
+Também foi acrescentada ao script uma simulação de indisponibilidade da partição 0.
+
+O resultado observado foi:
+
+```text
+Partição 0: INDISPONÍVEL
+ATENÇÃO: RESULTADO PARCIAL!
+Dados encontrados: Ana, Carla e Eva
+Não representa o resultado global completo.
+```
+
+Com isso, o sistema conseguiu retornar os dados da partição disponível, mas deixou claro que o resultado era parcial e não representava todos os clientes.
+
+**Co-localização dos dados:**
+
+Em um sistema de vendas, uma boa estratégia seria manter os pedidos junto da partição do cliente ao qual pertencem. Os itens também poderiam ficar junto dos pedidos.
+
+Isso facilitaria consultas que precisam buscar um cliente, seus pedidos e os respectivos itens, evitando acessar várias partições.
+
+Os produtos podem ser utilizados por clientes de diferentes partições. Por isso, seu cadastro poderia ser replicado ou mantido em uma estrutura central, com referências para os pedidos.
+
+**Total global de vendas:**
+
+Para obter o total global de vendas, cada partição poderia calcular seu próprio subtotal. Depois, o sistema somaria os resultados de todas as partições.
+
+A simulação realizada trabalha com clientes e não possui valores de vendas, portanto não foi calculado um total numérico. Se uma partição estiver indisponível, o total apresentado deve ser identificado como parcial.
+
+**Transações entre partições:**
+
+Quando uma operação envolve duas ou mais partições, uma transação local não garante que todas sejam confirmadas juntas.
+
+Uma alternativa é o protocolo 2PC (Two-Phase Commit), que possui uma fase de preparação e outra de confirmação. Ele busca garantir a atomicidade global, mas pode aumentar o tempo de espera e depender da disponibilidade dos participantes e do coordenador.
+
+Outra alternativa são as transações com compensação, nas quais uma ação é desfeita por outra operação caso alguma etapa falhe. Essa abordagem é utilizada em padrões como Saga, mas não oferece exatamente as mesmas garantias de atomicidade do 2PC.
+
+**Particionamento interno e sharding:**
+
+O particionamento interno divide uma tabela em partes dentro de um mesmo servidor de banco de dados. Já o sharding distribui os dados entre diferentes servidores ou nós.
+
+Portanto, dividir uma tabela em partições dentro de um único MySQL não significa que o banco se tornou distribuído. Para isso, é necessário distribuir os dados e considerar comunicação, disponibilidade e coordenação entre os servidores.
+
+É importante destacar que essa atividade foi uma simulação utilizando arquivos JSON locais, não uma implantação distribuída real.
+
+### 12.2 Banco orientado a objetos de verdade
+
+Nesta atividade foi utilizado o ZODB, um banco de dados orientado a objetos que permite armazenar objetos Python e manter suas referências.
+
+Foram executados os comandos:
+
+```bash
+python labs/objetos.py
+python labs/objetos.py
+```
+
+O exemplo utiliza as classes definidas em `labs/objetos_modelo.py`:
+
+- `Cliente`: classe que possui os atributos de identificação e nome.
+- `ClientePJ`: herda de `Cliente` e acrescenta o atributo de contato.
+- `Pedido`: possui identificação e uma referência para o cliente.
+
+Foi criado um cliente PJ chamado Eva e dois pedidos, identificados como 901 e 902, apontando para o mesmo objeto cliente.
+
+**Teste de identidade e referência compartilhada:**
+
+Na execução, foi apresentado:
+
+```text
+Classe: ClientePJ
+Referencia compartilhada: True
+```
+
+O resultado `True` demonstra que os dois pedidos apontam para a mesma instância do cliente, e não apenas para dois objetos com atributos iguais.
+
+A identidade de um objeto representa sua própria instância, enquanto a igualdade de atributos compara apenas os valores armazenados.
+
+**Teste de persistência e commit:**
+
+Foi acrescentado o atributo `limite_credito`, com valor de `10000.0`, ao cliente PJ.
+
+Na primeira execução:
+
+```text
+Novo atributo salvo com commit!
+Limite de credito: 10000.0
+```
+
+Na segunda execução:
+
+```text
+Classe: ClientePJ
+Identidade persistente: 000000000000000d
+Referencia compartilhada: True
+Limite de credito: 10000.0
+```
+
+O identificador persistente permaneceu igual nas duas execuções e o atributo continuou disponível, sem precisar ser criado novamente. Isso confirmou a persistência do objeto e da alteração após o encerramento do programa.
+
+**Teste de rollback:**
+
+Também foi realizada uma alteração temporária no nome do cliente, seguida de `transaction.abort()`.
+
+O resultado foi:
+
+```text
+Abort restaurou nome: True
+```
+
+Isso demonstrou que uma alteração não confirmada pode ser desfeita.
+
+O ZODB trabalha com identidade persistente, objetos e referências. Diferentemente de um banco relacional tradicional, não depende de transformar cada objeto em uma tabela para representar suas relações.
+
+O exemplo também demonstrou herança, pois `ClientePJ` herda os atributos e comportamentos de `Cliente`.
+
+O armazenamento utilizado foi o arquivo local `objetos/loja.fs`. Portanto, trata-se de uma demonstração local, não de uma implantação distribuída. O arquivo deve ser aberto por apenas um processo por vez, conforme a orientação da atividade.
+
+### 12.3 Documentos JSON e relações de grafo
+
+Foi executado o script:
+
+```bash
+bash scripts/mysql.sh < sql/09_json_grafos.sql
+```
+
+A atividade utilizou o banco `nf3_lab` para demonstrar o armazenamento de documentos JSON e a consulta de relacionamentos por meio de CTE recursiva.
+
+**Documento JSON:**
+
+Foi inserido um documento com informações da cliente Ana, contendo identificador, nome e preferências.
+
+O resultado da consulta apresentou:
+
+```text
+id  nome
+1   Ana
+```
+
+Depois foi acrescentado o atributo cidade ao documento, utilizando `JSON_SET`.
+
+O documento apresentado foi:
+
+```json
+{
+  "cid": 1,
+  "nome": "Ana",
+  "cidade": "Catalao",
+  "preferencias": [
+    "Informatica",
+    "Moveis"
+  ]
+}
+```
+
+O JSON permite armazenar atributos variáveis em uma estrutura flexível, sem precisar criar uma coluna específica para cada preferência.
+
+**Relações de grafo:**
+
+Também foi realizada uma travessia utilizando uma CTE recursiva sobre a tabela `ARESTA`.
+
+O resultado foi:
+
+| Origem | Destino | Profundidade |
+|---|---|---|
+| 1 | 2 | 1 |
+| 1 | 4 | 1 |
+| 1 | 3 | 2 |
+| 1 | 5 | 2 |
+
+A consulta começou no vértice 1 e percorreu as conexões, encontrando outros vértices em diferentes níveis de profundidade.
+
+O exemplo utilizou um grafo inicialmente acíclico e limitou a profundidade da consulta a 5. Caso sejam adicionados ciclos, é necessário implementar também uma forma de controlar os vértices já visitados, evitando revisitas.
+
+**Comparação entre os modelos:**
+
+- **Relacional:** organiza os dados em tabelas, utilizando chaves e restrições para manter a integridade. É adequado para consultas estruturadas e relacionamentos entre tabelas.
+- **Documental:** permite armazenar informações em documentos, sendo útil quando os registros possuem atributos variáveis.
+- **Grafo:** representa os dados por vértices e arestas, facilitando consultas que percorrem muitos relacionamentos.
+
+A atividade demonstrou que o MySQL consegue trabalhar com JSON e realizar travessias de relacionamentos por CTE recursiva. Porém, isso não transforma o MySQL em um banco documental ou de grafos nativo.
+
+### 12.4 Chave-valor com Redis
+
+Nesta atividade foi utilizado o Redis, um banco de dados que trabalha com pares de chave e valor.
+
+Primeiro, o serviço foi iniciado pelo perfil `modelos`:
+
+```bash
+docker compose --profile modelos up -d redis
+```
+
+O contêiner foi iniciado corretamente.
+
+**Teste de criação de chave:**
+
+Foi criado um saldo inicial de 10 para o produto 10:
+
+```bash
+docker compose exec -T redis redis-cli SET produto:10:saldo 10
+```
+
+Resultado:
+
+```text
+OK
+```
+
+**Consulta do saldo:**
+
+```bash
+docker compose exec -T redis redis-cli GET produto:10:saldo
+```
+
+Resultado:
+
+```text
+10
+```
+
+**Redução do saldo:**
+
+Foi utilizado `DECRBY` para diminuir duas unidades:
+
+```bash
+docker compose exec -T redis redis-cli DECRBY produto:10:saldo 2
+```
+
+Resultado:
+
+```text
+8
+```
+
+**Criação de sessão temporária:**
+
+Também foi criada uma chave com validade de 60 segundos:
+
+```bash
+docker compose exec -T redis redis-cli SET sessao:ficticia ativo EX 60
+```
+
+Resultado:
+
+```text
+OK
+```
+
+Depois foi consultado o tempo restante:
+
+```bash
+docker compose exec -T redis redis-cli TTL sessao:ficticia
+```
+
+Resultado observado:
+
+```text
+19
+```
+
+O resultado indica que restavam 19 segundos para a chave expirar no momento da consulta.
+
+O Redis é útil para situações que exigem acesso rápido por chave, armazenamento temporário, controle de sessões e operações simples sobre valores.
+
+O contêiner foi configurado com AOF habilitado, mas isso não elimina a necessidade de definir uma política de persistência e backup.
+
+Também é importante destacar que o saldo utilizado no Redis foi apenas didático e não atualizou o estoque do MySQL. Manter dois saldos como fontes de verdade diferentes poderia causar inconsistências caso não existisse uma estratégia de sincronização.
+
+Não foi configurada uma porta pública para o Redis.
+
+### Comparação final dos modelos
+
+| Modelo | Unidade ou estrutura principal | Ponto de análise |
+|---|---|---|
+| Relacional | Tabelas, chaves e relacionamentos | Integridade e consultas entre tabelas |
+| Orientado a objetos | Objetos, identidade e referências | Persistência de objetos e herança |
+| Documental | Documentos com atributos variáveis | Flexibilidade e organização dos dados |
+| Chave-valor | Chave e valor associado | Acesso rápido e expiração |
+| Grafo | Vértices e arestas | Travessia de relacionamentos |
+| Distribuído | Dados organizados entre diferentes nós | Particionamento, replicação e coordenação |
+
+### Conclusão da seção 12
+
+Com as atividades realizadas, foi possível conhecer diferentes modelos de banco de dados e entender suas principais diferenças.
+
+O particionamento e a replicação mostraram como os dados podem ser divididos e copiados, além dos problemas que podem acontecer quando uma réplica está desatualizada ou uma partição fica indisponível.
+
+O ZODB demonstrou como objetos Python podem ser armazenados com identidade persistente, referências compartilhadas e herança. Já o JSON e as CTEs recursivas mostraram outras formas de representar e consultar informações dentro do MySQL.
+
+Por fim, o Redis apresentou o funcionamento do modelo chave-valor, incluindo operações de consulta, alteração e expiração de dados.
+
+Concluímos que cada modelo possui características próprias e pode ser mais adequado dependendo da necessidade do sistema. Também ficou claro que utilizar recursos como JSON, classes Python ou Redis não significa que todos os dados estejam automaticamente integrados ou sincronizados. É necessário planejar a consistência e a responsabilidade de cada banco dentro da aplicação.
+
+## 13. Registro dos experimentos
+
+Durante o laboratório, os comandos, scripts e resultados foram registrados ao longo das atividades. Os experimentos foram realizados utilizando Python, MySQL, Docker, Redis e ZODB no ambiente GitHub Codespaces.
+
+### 13.1 Ambiente utilizado
+
+As versões verificadas ao final das atividades foram:
+
+| Ferramenta | Versão |
+|---|---|
+| Python | 3.12.16 |
+| Docker | 29.10.1-1 |
+| Docker Compose | v2.40.3 |
+| MySQL | 8.4.13 |
+| Redis | 7.4.12 |
+
+O ambiente Python utilizou um ambiente virtual `.venv`, e os bancos foram executados por meio de contêineres Docker.
+
+### 13.2 Principais experimentos realizados
+
+- **Modelagem e normalização:** foram analisadas as tabelas, chaves primárias, chaves estrangeiras e dependências entre os dados, buscando reduzir redundâncias e manter a integridade.
+- **Consultas SQL e Python:** foram realizadas consultas com filtros, junções, agregações, subconsultas e parâmetros. Também foi testada a proteção contra SQL Injection por meio de consultas parametrizadas.
+- **Índices:** foram comparados planos de execução antes e depois da criação de índices. A consulta por cliente e status passou de uma leitura completa da tabela para uma busca pelo índice, reduzindo o tempo observado.
+- **Views e triggers:** foram testadas consultas por views, registros de auditoria por triggers e permissões de usuários.
+- **Transações:** foram realizadas simulações com duas sessões, identificadas como A e B, para observar leituras sujas, leituras não repetíveis, phantom reads, atualizações perdidas, bloqueios e deadlocks.
+- **Backup e restauração:** foi criado um backup da base, restaurado em outro banco e realizada uma comparação dos registros entre a origem e a cópia.
+- **Persistência orientada a objetos:** foi utilizado ZODB para verificar identidade persistente, referências compartilhadas, herança, commit e rollback.
+- **Documentos e grafos:** foram utilizados JSON e CTE recursiva no MySQL para armazenar atributos flexíveis e percorrer relacionamentos.
+- **Chave-valor:** foi utilizado Redis para criar, consultar, alterar e definir expiração de chaves.
+
+### 13.3 Organização das evidências
+
+As saídas dos experimentos foram organizadas na pasta `evidencias/`, incluindo registros de backup, restauração, funcionamento do motor InnoDB e arquivos da simulação distribuída.
+
+A pasta contém registros necessários para compreender e reproduzir os testes. Antes de compartilhar o projeto, é importante verificar se não existem senhas, credenciais ou informações pessoais nos arquivos.
+
+A pasta `evidencias/` está ignorada pelo Git por padrão. Por isso, os arquivos locais não são enviados automaticamente ao repositório.
+
+### 13.4 Diferenças entre os modelos de persistência
+
+Durante as atividades, foi possível observar que cada modelo trabalha de uma maneira:
+
+- **Relacional:** organiza os dados em tabelas e utiliza chaves e relacionamentos para manter a integridade.
+- **Orientado a objetos:** mantém objetos, identidade persistente e referências entre eles.
+- **Documental:** permite armazenar documentos com atributos variáveis, como os dados em JSON.
+- **Chave-valor:** utiliza uma chave para acessar diretamente um valor, como foi demonstrado no Redis.
+- **Grafo:** representa relacionamentos por vértices e arestas, facilitando percursos entre conexões.
+- **Distribuído:** permite dividir e replicar dados entre diferentes partições ou servidores, exigindo cuidados com consistência e disponibilidade.
+
+## 14. Encerramento e solução de problemas
+
+Ao finalizar os experimentos, é possível parar os serviços sem excluir os volumes e preservar os dados armazenados.
+
+Para encerrar os serviços do projeto:
+
+```bash
+docker compose --profile modelos down
+```
+
+Para iniciar novamente o banco MySQL:
+
+```bash
+docker compose up -d --wait db
+```
+
+Caso também seja necessário utilizar o Redis:
+
+```bash
+docker compose --profile modelos up -d redis
+```
+
+O Codespace pode ser encerrado pelo terminal pessoal utilizando:
+
+```bash
+gh codespace stop
+```
+
+Esse comando encerra o ambiente selecionado, sem excluir o projeto. Antes de encerrar, é importante salvar os arquivos e conferir se as alterações necessárias foram enviadas ao GitHub.
+
+**Atenção ao reset destrutivo:**
+
+```bash
+docker compose --profile modelos down -v
+```
+
+Esse comando remove os volumes do MySQL e Redis deste projeto. Com isso, os dados armazenados nesses volumes podem ser perdidos. Por esse motivo, não foi utilizado durante o encerramento normal dos experimentos.
+
+Também é importante evitar executar scripts SQL de inicialização sem verificar seu conteúdo, pois alguns deles podem conter comandos como `DROP DATABASE`, que apagam bancos existentes.
+
+### 14.1 Problemas e soluções
+
+| Problema | Verificação ou solução |
+|---|---|
+| Erro ao conectar ao MySQL | Verificar `docker compose ps` e `docker compose logs --tail=80 db`. |
+| Porta 3307 ocupada | Ajustar o mapeamento da porta e a variável `DB_PORT`. |
+| Alterações em arquivos SQL não aparecem | Aplicar uma migração, pois os scripts de inicialização não são executados novamente em volumes existentes. |
+| ImportError no Python | Ativar o ambiente `.venv` e instalar as dependências. |
+| Access denied no Python | Verificar o arquivo `.env`, usuário, senha e permissões GRANT. |
+| Erro de FOREIGN KEY ou CHECK | Conferir os valores e as regras de integridade. |
+| Sessão aparentemente travada | Investigar bloqueios e verificar se outra sessão mantém uma transação aberta. |
+| Table exists ao repetir exercício | Preparar um reset apenas das tabelas utilizadas no exercício. |
+| Erro esperado interrompe arquivo SQL | Realizar o teste interativamente, executando uma instrução por vez. |
+| Serviço MySQL parado | Executar `docker compose up -d --wait db`. |
+| Redis parado | Iniciar com `docker compose --profile modelos up -d redis`. |
+
+## 15. Referências oficiais
+
+Durante o desenvolvimento das atividades, foram utilizadas documentações oficiais para consultar comandos, conceitos e funcionamento das tecnologias.
+
+- MySQL 8.4: https://dev.mysql.com/doc/refman/8.4/en/
+- Isolamento de transações InnoDB: https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html
+- Commits implícitos no MySQL: https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html
+- Leituras bloqueantes no InnoDB: https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html
+- ZODB: https://zodb.org/en/latest/introduction.html
+- Objetos persistentes no ZODB: https://zodb.org/en/latest/guide/writing-persistent-objects.html
+- GitHub Codespaces pelo CLI: https://docs.github.com/pt/codespaces/developing-in-a-codespace/using-github-codespaces-with-github-cli
+- Docker Compose: https://docs.docker.com/compose/
+- Redis: https://redis.io/docs/latest/
+
+### Conclusão final
+
+Com a conclusão das atividades, foi possível colocar em prática diferentes conceitos de banco de dados, desde a modelagem relacional até persistência de objetos, documentos, grafos, chave-valor e distribuição de dados.
+
+Os experimentos também ajudaram a compreender melhor a importância das transações, integridade, segurança, índices, backup e recuperação.
+
+O desenvolvimento no Codespaces permitiu executar os testes em um ambiente organizado, utilizando ferramentas próximas das que são encontradas em projetos reais. Dessa forma, o laboratório contribuiu para consolidar os conhecimentos estudados durante a disciplina.
